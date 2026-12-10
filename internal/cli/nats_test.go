@@ -391,7 +391,7 @@ func natsToken(t *testing.T, kp nkeys.KeyPair, header, payload string, v1 bool) 
 	return h + "." + p + "." + b64.EncodeURL(sig)
 }
 
-// TestNATSBindingRules covers the nats-io/jwt v2.9.0 rules on who may
+// TestNATSBindingRules covers the nats-io/jwt v2.9.1 rules on who may
 // issue what, and which tokens may carry their own issuer key.
 func TestNATSBindingRules(t *testing.T) {
 	acct, _ := nkeys.CreateAccount()
