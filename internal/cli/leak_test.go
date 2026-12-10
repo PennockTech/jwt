@@ -208,6 +208,21 @@ func TestNoSecretLeaks(t *testing.T) {
 			[]string{"help", s},
 		)
 	}
+	// extract prints tokens only: never a cookie, header or body value that
+	// is not one, nor key material in the text it scans.
+	cookieFile := filepath.Join(t.TempDir(), "curl.txt")
+	if err := os.WriteFile(cookieFile, []byte("> Cookie: sid="+hmac+"; tok="+hsTok+"\n> X-Api-Key: "+hmac+"\n"+
+		"< Set-Cookie: __Host-sid="+hmac+"; Path=/x\n"+creds+"\n"+pemText+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{cookieFile, f["user.creds"], f["acct.nk"], f["ed.pem"], f["oct.jwks"], f["two.nk"]} {
+		cases = append(cases,
+			[]string{"extract", file},
+			[]string{"extract", "--json", file},
+			[]string{"decode", "--extract", "@" + file},
+			[]string{"verify", "--extract", "--secret-file", f["secret"], "@" + file},
+		)
+	}
 	// A URL with a password, without its scheme.
 	pw := "alice:leak-password-123@example.com"
 	secrets = append(secrets, "leak-password-123")

@@ -59,6 +59,7 @@ func commands() []command {
 	return []command{
 		{name: "decode", aliases: []string{"show"}, summary: "show a token's header and claims (never verifies)", run: runDecode},
 		{name: "verify", summary: "verify a token's signature and claims", run: runVerify},
+		{name: "extract", summary: "find the tokens in HTTP headers, cookies, curl output, URLs or JSON", run: runExtract},
 		{name: "sign", summary: "sign a JSON payload (stdin or file) and print the token", run: runSign},
 		{name: "keygen", summary: "generate a signing key (JWK or PEM)", run: runKeygen},
 		{name: "jwk", summary: "thumbprint, public, convert: work with JWKs and PEM keys", run: runJWK},

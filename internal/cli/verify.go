@@ -173,11 +173,12 @@ func runVerify(env *Env, args []string) int {
 		co.iss = issuer
 	}
 
-	return eachToken(fs, env, &in, pos, func(t *jws.Token, label string, sep bool) (int, bool) {
+	return eachToken(fs, env, &in, pos, func(t *jws.Token, label string, notes []string, sep bool) (int, bool) {
 		v := &view{label: label, clock: describe.Clock{Now: d.now(env), Loc: d.loc, Leeway: co.leeway}}
 		v.header.Verifying, v.header.IgnoreUnknownCrit = true, po.ignoreUnknownCrit
 		v.status = append(v.status, setupStatus...)
 		v.status = append(v.status, d.atNote()...)
+		v.status = append(v.status, notes...)
 		rc := vr.check(t, v)
 		if quiet {
 			if rc != ExitOK {

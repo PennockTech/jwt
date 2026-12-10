@@ -7,14 +7,17 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
+	"go.pennock.tech/jwt/internal/extract"
 	"go.pennock.tech/jwt/jose/jws"
 )
 
 // inputOpts selects how positional arguments are interpreted.
 type inputOpts struct {
 	files, urls, creds bool
+	extract            bool
 	envVar             string
 	insecureHTTP       bool
 	verbose            bool
@@ -23,6 +26,8 @@ type inputOpts struct {
 func (o *inputOpts) register(fs *optSet) {
 	fs.BoolVar(&o.files, "files", false, "arguments are files containing tokens")
 	fs.BoolVar(&o.urls, "urls", false, "arguments are URLs to fetch tokens from")
+	fs.BoolVar(&o.extract, "extract", false, "find the tokens in any text (HTTP headers, curl -v output, cookies, URLs, JSON), each labelled with where it was found; see 'jwt help extract'")
+	fs.alias('x', "extract")
 	fs.BoolVar(&o.creds, "creds", false, "arguments are NATS-style creds files; use their JWT block")
 	fs.StringVar(&o.envVar, "env", "", "read a token from the environment variable `VAR`")
 	fs.BoolVar(&o.insecureHTTP, "insecure-http", false, "allow http:// URLs")
@@ -37,7 +42,7 @@ func (o *inputOpts) register(fs *optSet) {
 // whether a blank line must separate it from a token already shown.  do
 // returns the token's exit code and whether it showed the token.  The
 // result combines their exit codes with firstFailure.
-func eachToken(fs *optSet, env *Env, in *inputOpts, pos []string, do func(t *jws.Token, label string, sep bool) (int, bool)) int {
+func eachToken(fs *optSet, env *Env, in *inputOpts, pos []string, do func(t *jws.Token, label string, notes []string, sep bool) (int, bool)) int {
 	sources := in.gather(env, pos)
 	code, shown, failed := ExitOK, 0, 0
 	for _, src := range sources {
@@ -48,10 +53,10 @@ func eachToken(fs *optSet, env *Env, in *inputOpts, pos []string, do func(t *jws
 			fs.warnf("%s: %v", src.label, err)
 		} else {
 			label := ""
-			if len(sources) > 1 {
+			if len(sources) > 1 || in.extract {
 				label = src.label
 			}
-			rc, ok = do(t, label, shown > 0)
+			rc, ok = do(t, label, src.notes, shown > 0)
 		}
 		if ok {
 			shown++
@@ -71,6 +76,7 @@ func eachToken(fs *optSet, env *Env, in *inputOpts, pos []string, do func(t *jws
 type tokenSource struct {
 	label string
 	token string
+	notes []string // from --extract: where the token was found
 	err   error
 }
 
@@ -83,7 +89,7 @@ func (o *inputOpts) gather(env *Env, args []string) []tokenSource {
 		if err != nil {
 			out = append(out, tokenSource{label: "--env", err: err})
 		} else {
-			out = append(out, splitContent("$"+o.envVar, []byte(v), o.creds)...)
+			out = append(out, o.split(env, "$"+o.envVar, []byte(v))...)
 		}
 	}
 	if len(args) == 0 && o.envVar == "" {
@@ -101,14 +107,14 @@ func (o *inputOpts) gather(env *Env, args []string) []tokenSource {
 				out = append(out, tokenSource{label: label, err: err})
 				continue
 			}
-			out = append(out, splitContent(label, body, o.creds)...)
+			out = append(out, o.split(env, label, body)...)
 		case a == "-":
 			b, err := readStdin(env)
 			if err != nil {
 				out = append(out, tokenSource{label: "input", err: err})
 				continue
 			}
-			out = append(out, splitContent("stdin", b, o.creds)...)
+			out = append(out, o.split(env, "stdin", b)...)
 		case o.files || o.creds || strings.HasPrefix(a, "@"):
 			path := strings.TrimPrefix(a, "@")
 			if o.files || o.creds {
@@ -119,14 +125,48 @@ func (o *inputOpts) gather(env *Env, args []string) []tokenSource {
 				out = append(out, tokenSource{label: "file", err: err})
 				continue
 			}
-			out = append(out, splitContent(path, b, o.creds)...)
+			out = append(out, o.split(env, path, b)...)
 		case keyLike(a):
 			out = append(out, tokenSource{label: "argument", err: errKeyLikeArg})
+		case o.extract:
+			out = append(out, o.split(env, "argument", []byte(a))...)
 		default:
 			out = append(out, tokenSource{label: "argument", token: jws.Clean(a)})
 		}
 	}
 	return out
+}
+
+// split finds the tokens in content: with --extract anywhere in it, else
+// as splitContent does.
+func (o *inputOpts) split(env *Env, label string, b []byte) []tokenSource {
+	if !o.extract || o.creds {
+		return splitContent(label, b, o.creds)
+	}
+	var out []tokenSource
+	for _, it := range extract.Scan(string(b), extract.Options{Now: env.Now()}) {
+		if it.Token == "" {
+			// A cookie with problems but no token: report it, without its value.
+			for _, n := range it.Notes {
+				warnf(env, "%s: %s: %s", label, it.Label, n)
+			}
+			continue
+		}
+		out = append(out, tokenSource{label: label + ": " + it.Label, token: it.Token, notes: extractNotes(it)})
+	}
+	if len(out) == 0 {
+		out = append(out, tokenSource{label: label, err: errors.New("no token found")})
+	}
+	return out
+}
+
+// extractNotes are the notes for a token that --extract found.
+func extractNotes(it extract.Item) []string {
+	n := slices.Clone(it.Notes)
+	for _, a := range it.Also {
+		n = append(n, "also found: "+a)
+	}
+	return n
 }
 
 // credsJWT matches the JWT block in NATS-style pseudo-PEM creds files.  The
