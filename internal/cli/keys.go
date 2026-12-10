@@ -82,7 +82,8 @@ func (k *keyOpts) loadKeys(env *Env, publicOnly bool) (keys []*jwk.Key, notes []
 	if k.secretFile != "" {
 		raw, err := readNamed(env, k.secretFile)
 		if err != nil {
-			return nil, notes, fmt.Errorf("--secret-file %w", err)
+			// The one option where the secret itself is a likely mistake.
+			return nil, notes, fmt.Errorf("--secret-file: the file named is not readable (name not shown, in case it is the secret itself): %w", errors.Unwrap(err))
 		}
 		defer clear(raw)
 		if err := addSecret(raw, k.secretFile); err != nil {
@@ -90,9 +91,9 @@ func (k *keyOpts) loadKeys(env *Env, publicOnly bool) (keys []*jwk.Key, notes []
 		}
 	}
 	if k.secretEnv != "" {
-		v, err := getenvNamed(env, "--secret-env", k.secretEnv)
+		v, err := getenvNamed(env, k.secretEnv)
 		if err != nil {
-			return nil, notes, err
+			return nil, notes, fmt.Errorf("--secret-env: %w", err)
 		}
 		if err := addSecret([]byte(v), "$"+k.secretEnv); err != nil {
 			return nil, notes, err

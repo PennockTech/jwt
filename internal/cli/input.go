@@ -32,7 +32,7 @@ type tokenSource struct {
 func (o *inputOpts) gather(env *Env, args []string) []tokenSource {
 	var out []tokenSource
 	if o.envVar != "" {
-		v, err := getenvNamed(env, "--env", o.envVar)
+		v, err := getenvNamed(env, o.envVar)
 		if err != nil {
 			out = append(out, tokenSource{label: "--env", err: err})
 		} else {

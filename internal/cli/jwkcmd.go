@@ -6,6 +6,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -158,10 +159,10 @@ writes a new file, created 0600, instead of stdout.
 	return ExitOK
 }
 
-// redactPrivate replaces the strings within a key's private members (and
-// in the "oth" array, its members) with a note of their decoded size.
+// redactPrivate replaces every string within a private member, at any
+// depth (so the members of "oth" too), with a note of its decoded size.
 func redactPrivate(path jsonc.Path, raw jsontext.Value) jsontext.Value {
-	if len(path) < 3 || path[0] != "keys" || !privateMembers[path[2]] || raw.Kind() != '"' {
+	if raw.Kind() != '"' || !slices.ContainsFunc(path, func(seg string) bool { return privateMembers[seg] }) {
 		return raw
 	}
 	var s string
@@ -253,6 +254,10 @@ func runJWKS(env *Env, args []string) int {
 	}
 	if err := json.Unmarshal(data, &set, json.RejectUnknownMembers(false)); err != nil {
 		warnf(env, "jwks: not a JWK Set: %v", err)
+		return ExitParse
+	}
+	if set.Keys == nil {
+		warnf(env, `jwks: not a JWK Set: no "keys" array (for a single key, use jwt jwk public)`)
 		return ExitParse
 	}
 	type info struct {

@@ -101,11 +101,16 @@ How `jwt` treats secrets in its messages:
   echoed** if they could be secret. Errors about a malformed key or secret
   give a position, not the offending bytes.
 - `--secret-env` and `--env` take a variable's name. A value that is not a
-  valid name might be the secret itself, so it is not shown.
+  valid name might be the secret itself, so it is not shown. Nor is the
+  name given to `--secret-file` when that file cannot be read.
+- A test plants secrets of every kind in files, variables and arguments,
+  runs the commands over them, and fails if any 12-character run of a
+  secret appears in the output.
 - A string in a token that looks like private key material gets a
   `WARNING:` comment.
 - `jwks show` redacts private members (`"d": "<redacted: 32 bytes>"`) unless
-  `--show-private` is given.
+  `--show-private` is given. It takes only a JWK Set; for one key, use
+  `jwk public`.
 - HMAC keys have no thumbprint: it would be an unsalted hash of the secret.
 - URLs with a user name or password are refused.
 

@@ -54,7 +54,7 @@ func TestKeyLikeArguments(t *testing.T) {
 func TestSecretEnvName(t *testing.T) {
 	for _, flag := range []string{"--secret-env", "--env"} {
 		r := runCLI(t, "", false, nil, "verify", flag, "hunter2!secret", "x.y.z")
-		if r.code == ExitOK || strings.Contains(r.stderr, "hunter2") || !strings.Contains(r.stderr, "not a valid name") {
+		if r.code == ExitOK || strings.Contains(r.stderr, "hunter2") || !strings.Contains(r.stderr, "not a valid environment variable name") {
 			t.Errorf("%s: got %d\n%s", flag, r.code, r.stderr)
 		}
 	}

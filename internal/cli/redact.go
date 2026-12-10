@@ -106,13 +106,16 @@ var envNameRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 // getenvNamed returns the value of the environment variable named by a
 // command-line value.  A value that is not a valid name may be the secret
 // itself, so it is not shown.
-func getenvNamed(env *Env, flag, name string) (string, error) {
+func getenvNamed(env *Env, name string) (string, error) {
+	if keyLike(name) {
+		return "", fmt.Errorf("(value not shown): %w", errKeyLikeArg)
+	}
 	if !envNameRE.MatchString(name) {
-		return "", fmt.Errorf("%s takes the name of an environment variable; that is not a valid name, so it is not shown in case it is the value itself (if it is, it is now in your shell history)", flag)
+		return "", errors.New("that is not a valid environment variable name, so it is not shown in case it is the value itself (if it is, it is now in your shell history)")
 	}
 	v := env.Getenv(name)
 	if v == "" {
-		return "", fmt.Errorf("%s: environment variable %s is empty or unset", flag, name)
+		return "", fmt.Errorf("environment variable %s is empty or unset", name)
 	}
 	return v, nil
 }
