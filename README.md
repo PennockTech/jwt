@@ -238,6 +238,11 @@ private key appears inside a token, it gets a loud warning.
 `verify` needs no key source for NATS JWTs:
 
 - **Ed25519 tokens.** The `iss` is itself the public key.
+- **v1 tokens.** These come from nats-io/jwt before v2: alg `ed25519` over
+  v1 claims, which have a top-level `type`. Their signature covers only the
+  payload segment, not `header.payload`, so the header is not protected; the
+  output warns about this. The alg `ed25519` over version 2 claims is an
+  ordinary v2 token, as nats-io/jwt treats it.
 - **ML-DSA tokens.**
   - The `iss` is a hash ID, so the full key comes from the token itself: an
     operator's or account's `public_key`, or an authorization request's
@@ -246,8 +251,8 @@ private key appears inside a token, it gets a loud warning.
   - Either way, the key must hash to `iss`.
 
 This proves who signed a token, not that the signer is trusted: the output
-says so. The identity binding rules of nats-io/jwt v2.9.0 are reported as
-`NATS:` claim failures. `nsc` and nats-server remain authoritative.
+says so. The identity binding and claims version rules of nats-io/jwt v2.9.0
+are reported as `NATS:` claim failures. `nsc` and nats-server remain authoritative.
 
 **ML-DSA context.** RFC 9964 requires the empty FIPS 204 context. The
 nats-io/jwt v2.9.0 library signs with `"NATS jwt v2"` instead, so by default

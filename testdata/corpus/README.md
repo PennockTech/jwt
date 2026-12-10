@@ -16,6 +16,7 @@ came from and what the expected outcome is.
 | `slhdsa-draft/` | draft-ietf-cose-sphincs-plus-11 Appendix B: SLH-DSA-SHA2-128s / SHAKE-128s keys, raw COSE signatures | same |
 | `cookbook/` | [ietf-jose/cookbook](https://github.com/ietf-jose/cookbook) (RFC 7520 in JSON): JWS 4.1–4.8, JWK 3.1–3.5 | public domain (see `cookbook/LICENSE`) |
 | `nats/` | nats-io/jwt v2.9.0 `testvectors/jwt_pq_vectors.json`, nats-io/nkeys v0.5.0 `testvectors/nkeys_pq_vectors.json` | Apache-2.0 (see `nats/LICENSE`) |
+| `nats/v1/` | NATS v1 account and user JWTs made by nats-io/jwt v1.2.2, the last v1 release (`gen/natsv1/`; fixed seeds, so the keys are stable but `iat` and `jti` are not) | generated here; Apache-2.0 as this repository |
 
 `rfc-manifest.json` lists the RFC-derived vectors with:
 

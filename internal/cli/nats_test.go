@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json/v2"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -170,10 +171,11 @@ func TestNATSEd25519(t *testing.T) {
 	if !strings.Contains(r.stdout, `"iat": 1765000000`) {
 		t.Errorf("stdout: %s", r.stdout)
 	}
-	// Legacy v1 alg name, matched case-insensitively.
-	v1, _ := natsEd25519(t, "ED25519", "")
-	if r := runCLI(t, "", false, nil, "verify", "-q", v1); r.code != ExitOK {
-		t.Errorf("v1: got %d\n%s", r.code, r.stderr)
+	// The legacy alg name, matched case-insensitively, over version 2
+	// claims: a v2 token signed over header.payload, as nats-io/jwt accepts.
+	legacy, _ := natsEd25519(t, "ED25519", "")
+	if r := runCLI(t, "", false, nil, "verify", legacy); r.code != ExitOK || strings.Contains(r.stderr, "NATS v1") {
+		t.Errorf("legacy alg on v2 claims: got %d\n%s", r.code, r.stderr)
 	}
 	// --issuer-key must match iss.
 	if r := runCLI(t, "", false, nil, "verify", "-q", "--issuer-key", acct, tok); r.code != ExitOK {
@@ -222,5 +224,64 @@ func TestNATSDecodeGolden(t *testing.T) {
 			t.Fatalf("got %d\n%s", r.code, r.stderr)
 		}
 		golden(t, "nats-user-mldsa44-verify.jsonc", strings.ReplaceAll(r.stdout, c.IssuerPublicKey, "ISSUER-KEY"))
+	}
+}
+
+// TestNATSV1 checks NATS v1 JWTs, whose signature covers the payload
+// segment alone.  The corpus tokens come from nats-io/jwt v1.2.2
+// (testdata/corpus/gen/natsv1).
+func TestNATSV1(t *testing.T) {
+	for _, name := range []string{"account.jwt", "user.jwt"} {
+		r := runCLI(t, "", false, nil, "verify", "@"+corpus+"nats/v1/"+name)
+		if r.code != ExitOK || !strings.Contains(r.stderr, "WARNING: NATS v1 JWT") || !strings.Contains(r.stderr, "signature VERIFIED") {
+			t.Errorf("%s: got %d\n%s", name, r.code, r.stderr)
+		}
+	}
+	if r := runCLI(t, "", true, nil, "decode", "@"+corpus+"nats/v1/user.jwt"); !strings.Contains(r.stdout, "// WARNING: NATS v1 JWT") {
+		t.Errorf("decode: no v1 warning\n%s", r.stdout)
+	}
+
+	raw, err := os.ReadFile(corpus + "nats/v1/account.jwt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := strings.Split(strings.TrimSpace(string(raw)), ".")
+
+	// The header is not signed: changing typ leaves the token valid.
+	parts2 := slices.Clone(parts)
+	parts2[0] = b64.EncodeURL([]byte(`{"typ":"JWT","alg":"ed25519","x":"unsigned"}`))
+	if r := runCLI(t, "", false, nil, "verify", "-q", strings.Join(parts2, ".")); r.code != ExitOK {
+		t.Errorf("v1 with edited header: got %d\n%s", r.code, r.stderr)
+	}
+
+	// The payload is signed.
+	payload, _ := b64.DecodeStrict(parts[1])
+	parts2 = slices.Clone(parts)
+	parts2[1] = b64.EncodeURL(bytes.Replace(payload, []byte("v1-account"), []byte("v1-accounX"), 1))
+	if r := runCLI(t, "", false, nil, "verify", "-q", strings.Join(parts2, ".")); r.code != ExitSignature {
+		t.Errorf("v1 with edited payload: got %d\n%s", r.code, r.stderr)
+	}
+
+	// v1 claims signed the v2 way, over header.payload, do not verify.
+	op, err := nkeys.FromRawSeed(nkeys.PrefixByteOperator, bytes.Repeat([]byte{1}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sign := func(header string) string {
+		in := b64.EncodeURL([]byte(header)) + "." + parts[1]
+		sig, err := op.Sign([]byte(in))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return in + "." + b64.EncodeURL(sig)
+	}
+	if r := runCLI(t, "", false, nil, "verify", "-q", sign(`{"typ":"jwt","alg":"ed25519"}`)); r.code != ExitSignature {
+		t.Errorf("v1 claims signed over header.payload: got %d\n%s", r.code, r.stderr)
+	}
+
+	// v1 claims under the v2 alg name are refused, as nats-io/jwt does.
+	r := runCLI(t, "", false, nil, "verify", "-q", sign(`{"typ":"JWT","alg":"ed25519-nkey"}`))
+	if r.code != ExitClaims || !strings.Contains(r.stderr, `a version 1 account JWT cannot use alg "ed25519-nkey"`) {
+		t.Errorf("v1 claims with ed25519-nkey: got %d\n%s", r.code, r.stderr)
 	}
 }

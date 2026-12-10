@@ -5,6 +5,7 @@ import (
 
 	"go.pennock.tech/jwt/internal/describe"
 	"go.pennock.tech/jwt/jose/jws"
+	"go.pennock.tech/jwt/nats"
 )
 
 func (o *inputOpts) register(fs *optSet) {
@@ -59,6 +60,9 @@ func runDecode(env *Env, args []string) int {
 			summary = v.label + ": " + summary
 		}
 		v.leading = []string{summary}
+		if !t.JWE && nats.V1(t) {
+			v.status = append(v.status, nats.V1Warning)
+		}
 		if err := d.show(env, t, v); err != nil {
 			warnf(env, "%s: %v", src.label, err)
 			code = firstFailure(code, ExitParse)

@@ -3,7 +3,9 @@
 // rules, and annotations for nkey strings.
 //
 // Ed25519 NATS JWTs (alg "ed25519-nkey", or legacy "ed25519") carry the
-// issuer's public key as iss, so they verify themselves.  Post-quantum
+// issuer's public key as iss, so they verify themselves.  A v1 JWT (alg
+// "ed25519" over v1 claims, from nats-io/jwt before v2) signs only its
+// payload segment, not header.payload: see V1.  Post-quantum
 // (ML-DSA) NATS JWTs carry only a hash ID as iss; the full public key must
 // come from the token itself (an operator's or account's own public_key,
 // or an authorization request's server_id.public_key) or from the caller,
@@ -40,6 +42,7 @@ type serverID struct {
 
 type natsSection struct {
 	Type      string    `json:"type"`
+	Version   int       `json:"version"`
 	PublicKey string    `json:"public_key"`
 	Server    *serverID `json:"server_id"`
 }
@@ -47,6 +50,7 @@ type natsSection struct {
 type natsClaims struct {
 	Iss  string       `json:"iss"`
 	Sub  string       `json:"sub"`
+	Type string       `json:"type"` // v1 claims only
 	Nats *natsSection `json:"nats"`
 }
 
@@ -56,6 +60,45 @@ func parse(payload []byte) (*natsClaims, bool) {
 		return nil, false
 	}
 	return &c, true
+}
+
+// libVersion is the claims version nats-io/jwt v2 writes.
+const libVersion = 2
+
+// version is the claims version as nats-io/jwt determines it: 1 for v1
+// claims, which have a top-level "type", else nats.version, which is 0 when
+// absent.
+func (c *natsClaims) version() int {
+	if c.Type != "" {
+		return 1
+	}
+	return c.Nats.Version
+}
+
+// kind is the claim type: the v1 top-level "type", else nats.type.
+func (c *natsClaims) kind() string {
+	if c.Type != "" {
+		return c.Type
+	}
+	return c.Nats.Type
+}
+
+// V1 reports whether t is a NATS v1 JWT, as nats-io/jwt v2.9.0 decides it:
+// the legacy alg "ed25519" (in any case) over claims of version 1 or less.
+// A v1 signature covers the base64url payload segment alone, so the header
+// is not signed.  The legacy alg over version 2 claims is an ordinary v2
+// token, signed over header.payload.
+func V1(t *jws.Token) bool {
+	c, ok := parse(t.PayloadBytes)
+	return ok && strings.EqualFold(t.Header.Alg, "ed25519") && c.version() <= 1
+}
+
+// V1Warning describes a NATS v1 JWT's weaker signature.
+const V1Warning = "WARNING: NATS v1 JWT: the signature covers the payload alone; the header is not signed"
+
+// V1SigningInput is what a NATS v1 JWT's signature covers.
+func V1SigningInput(t *jws.Token) []byte {
+	return []byte(t.Segments[1])
 }
 
 // Detect reports whether payload is a NATS claims set (it has a "nats"
@@ -201,6 +244,13 @@ func IssuerKeys(t *jws.Token, explicit []string) (keys []*jwk.Key, status []stri
 	return nil, nil, fmt.Errorf("NATS: %s issuer %s is a %s hash ID and the token does not carry its key; give the full public key with --issuer-key", info.Role, Abbrev(c.Iss), AlgName(info.Alg))
 }
 
+// typedKinds are the claim types nats-io/jwt decodes into typed claims; any
+// other type decodes as generic claims, which carry no version rule.
+var typedKinds = map[string]bool{
+	"operator": true, "account": true, "user": true, "activation": true,
+	"authorization_request": true, "authorization_response": true,
+}
+
 // Check applies the NATS identity binding rules that nats-io/jwt v2.9.0
 // enforces on decode, returning failures prefixed "NATS:".
 func Check(t *jws.Token) []claims.Failure {
@@ -221,11 +271,24 @@ func Check(t *jws.Token) []claims.Failure {
 		add("/payload/iss", "header alg %q does not match the issuer's algorithm (%s)", t.Header.Alg, AlgName(nkeys.Algorithm(c.Iss)))
 	}
 
+	// Claims version rules.
+	ver := c.version()
+	switch kind := c.kind(); {
+	case ver > libVersion:
+		add("/payload/nats/version", "claims version %d is newer than nats-io/jwt v2.9.0 understands", ver)
+	case signer.IsPostQuantum() && ver < libVersion:
+		add("/payload/nats/version", "a post-quantum JWT requires claims version %d, got %d", libVersion, ver)
+	case strings.EqualFold(t.Header.Alg, "ed25519-nkey") && ver <= 1 && typedKinds[kind]:
+		add("/header/alg", "a version %d %s JWT cannot use alg %q (v1 JWTs use \"ed25519\")", ver, kind, t.Header.Alg)
+	case kind == "cluster" || kind == "server":
+		add("/payload", "nats-io/jwt v2 does not support %s claims", kind)
+	}
+
 	// Subject and public_key binding.
 	pub := c.Nats.PublicKey
 	subPQ := nkeys.Algorithm(c.Sub).IsPostQuantum()
 	pubPQ := pub != "" && nkeys.Algorithm(pub).IsPostQuantum()
-	switch c.Nats.Type {
+	switch c.kind() {
 	case "operator", "user":
 		switch {
 		case subPQ && pub == "":
@@ -247,7 +310,7 @@ func Check(t *jws.Token) []claims.Failure {
 			add("/payload/nats/public_key", "public_key on a classical account subject must be a valid post-quantum account public key")
 		}
 	}
-	switch c.Nats.Type {
+	switch c.kind() {
 	case "operator", "account", "user":
 		// Monotonic rule: a classical signer cannot vouch for PQ identities.
 		if !signer.IsPostQuantum() && (subPQ || (c.Nats.Type == "account" && pubPQ)) {

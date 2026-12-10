@@ -61,5 +61,5 @@ func init() {
 	register(&Algorithm{Name: "ed25519-nkey", Family: FamEdDSA, Curve: "Ed25519", Status: Private,
 		Spec: "NATS JWT v2", Note: "NATS Ed25519 nkey signature", caseInsensitive: true})
 	register(&Algorithm{Name: "ed25519", Family: FamEdDSA, Curve: "Ed25519", Status: Private,
-		Spec: "NATS JWT v1", Note: "legacy NATS v1 Ed25519 name", caseInsensitive: true, NoSign: true})
+		Spec: "NATS JWT v1", Note: "legacy NATS name for Ed25519, used by v1 JWTs", caseInsensitive: true, NoSign: true})
 }
