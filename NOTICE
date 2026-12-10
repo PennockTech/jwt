@@ -1,0 +1,8 @@
+jwt
+Copyright 2026 Pennock Tech, LLC
+
+This product is licensed under the Apache License, Version 2.0; see the
+LICENSE file.
+
+The test vectors under testdata/corpus/ come from other sources under their
+own terms; testdata/corpus/README.md records the provenance and licence of each.

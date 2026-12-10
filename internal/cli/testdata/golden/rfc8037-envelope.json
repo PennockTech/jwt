@@ -1,0 +1,9 @@
+{
+  "header": {
+    "alg": "EdDSA"
+  },
+  "payload": "Example of Ed25519 signing"
+}
+
+==== stderr ====
+jwt: /header/alg: DEPRECATED: deprecated by RFC 9864; prefer Ed25519 or Ed448

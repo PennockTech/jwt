@@ -1,0 +1,27 @@
+// NATS: issuer key from --issuer-nkey APQ2BS7PRMRDU5ILSNW4ERPU…B3TXF25Q, bound to iss APQ2RDKBAXKLHCI4ATCETNI6TGQIGZU5KSXBOERXBAFSKRBVNFOCBKFIKSMQ
+// signature VERIFIED: alg ML-DSA-44 with thumbprint 9z9L4OPjwxl_GUxw5nueuTOcJS08yQUr5455Mww9Ekw ML-DSA-44 public key from --issuer-nkey APQ2BS7PRMRDU5ILSNW4ERPU…B3TXF25Q
+// strength: post-quantum: ML-DSA-44, NIST category 2 (FIPS 204)
+// claims OK
+// JOSE header
+{
+  "typ": "JWT",
+  "alg": "ML-DSA-44"  // ML-DSA, RFC 9964
+}
+// JWT claims
+{
+  "jti": "R3RVV2TAKTAUPETC5XAWRWJVDXTVVXPH2UF4ARTUPILWC47NFY6Q",
+  "iat": 1796777975,  // 2026-12-09T00:59:35Z (23h ago)
+  "iss": "APQ2RDKBAXKLHCI4ATCETNI6TGQIGZU5KSXBOERXBAFSKRBVNFOCBKFIKSMQ",  // nkey: account ID (ML-DSA-44, hash of the public key)
+  "name": "legacy-user",
+  "sub": "UDT7CYVBBPWFLGX6UGK6JXHIJNUVNDK5FSYJMPVUI3AGQXRLC7ZPBK2G",  // nkey: user public key (Ed25519)
+  "nats": {
+    "pub": {},
+    "sub": {},
+    "subs": -1,
+    "data": -1,
+    "payload": -1,
+    "issuer_account": "AB3XN2DQXEZVJ4VAWJGCH4VDNTCOQDRCGIMMDOLZE365AGBZNIVZXPA2",  // nkey: account public key (Ed25519)
+    "type": "user",
+    "version": 2
+  }
+}

@@ -1,0 +1,12 @@
+// signature NOT verified (decode only)
+// JOSE header
+{
+  "typ": "JWT",
+  "alg": "HS256"  // HMAC, RFC 7518 §3.2
+}
+// JWT claims
+{
+  "iss": "joe",
+  "exp": 1300819380,  // 2011-03-22T18:43:00Z (15y ago) EXPIRED
+  "http://example.com/is_root": true
+}

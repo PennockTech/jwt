@@ -1,0 +1,8 @@
+# Source is LF everywhere (gofmt requires it; Windows runners default to
+# core.autocrlf=true).
+* text=auto eol=lf
+
+# Test vectors and golden output are byte-exact: some RFC examples contain
+# CRLF inside the signed data.
+testdata/** -text
+**/testdata/** -text

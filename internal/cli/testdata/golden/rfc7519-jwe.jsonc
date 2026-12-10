@@ -1,0 +1,7 @@
+// signature NOT verified (decode only)
+// JOSE header
+{
+  "alg": "RSA1_5",  // JWE key management: RSAES-PKCS1-v1_5; RFC 8725 §3.2 advises against it
+  "enc": "A128CBC-HS256"  // JWE content encryption; this tool does not decrypt
+}
+// encrypted (JWE); payload not shown

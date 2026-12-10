@@ -1,0 +1,21 @@
+// ../../testdata/corpus/rfc7515/a3-es256.jws: signature NOT verified (decode only)
+// JOSE header
+{
+  "alg": "ES256"  // ECDSA, RFC 7518 §3.4
+}
+// JWT claims
+{
+  "iss": "joe",
+  "exp": 1300819380,  // 2011-03-22T18:43:00Z (15y ago) EXPIRED
+  "http://example.com/is_root": true
+}
+
+// ../../testdata/corpus/rfc9964/ML-DSA-87.jws: signature NOT verified (decode only)
+// JOSE header
+{
+  "alg": "ML-DSA-87",  // ML-DSA, RFC 9964
+  "kid": "tRn1JNIkgMsABVQBlXeDHxAIcclh-2IX0UdDEzPt5XU"
+}
+// payload
+// payload is not JSON (56 bytes); shown as a JSON string
+"It’s a dangerous business, Frodo, going out your door."

@@ -1,0 +1,7 @@
+// signature NOT verified (decode only)
+// JWT claims
+{
+  "iss": "joe",
+  "exp": 1300819380,  // 2011-03-22T18:43:00Z (15y ago) EXPIRED
+  "http://example.com/is_root": true
+}

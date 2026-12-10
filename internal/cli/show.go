@@ -1,0 +1,348 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"go.pennock.tech/jwt/internal/describe"
+	"go.pennock.tech/jwt/internal/jsonc"
+	"go.pennock.tech/jwt/internal/safetext"
+	"go.pennock.tech/jwt/jose/jws"
+	"go.pennock.tech/jwt/nats"
+)
+
+// displayOpts are the output options shared by decode and verify.
+type displayOpts struct {
+	forceJSONC, forceJSON bool
+	noHeader              bool
+	envelope              bool
+	raw                   bool
+	tz                    string
+	timeFields            stringList
+	natsTimes             bool
+
+	comments bool
+	loc      *time.Location
+}
+
+// registerFormat registers only the choice of JSONC or JSON, for commands
+// that show JSON other than a token.
+func (d *displayOpts) registerFormat(fs *optSet) {
+	fs.BoolVar(&d.forceJSONC, "jsonc", false, "JSONC output with // comments (default when stdout is a terminal)")
+	fs.BoolVar(&d.forceJSON, "json", false, "plain JSON output; warnings go to stderr (default when stdout is not a terminal)")
+	fs.alias('c', "jsonc")
+}
+
+func (d *displayOpts) register(fs *optSet) {
+	d.registerFormat(fs)
+	fs.BoolVar(&d.noHeader, "no-header", false, "do not show the JOSE header")
+	fs.BoolVar(&d.noHeader, "payload-only", false, "show only the payload (same as --no-header)")
+	fs.alias('H', "no-header")
+	fs.BoolVar(&d.envelope, "envelope", false, `one JSON object {"header":…,"payload":…} instead of two documents`)
+	fs.BoolVar(&d.raw, "raw", false, "print the decoded header and payload bytes exactly, unformatted (on a terminal, control characters are escaped)")
+	fs.StringVar(&d.tz, "tz", "UTC", `time zone for time comments: "UTC", "local", or an IANA zone name`)
+	fs.Var(&d.timeFields, "time-field", "additional NumericDate field, as a JSON Pointer; '*' matches any member (repeatable)")
+	fs.BoolVar(&d.natsTimes, "nats", false, "NATS JWT: annotate NATS time fields and nkeys (automatic when the payload has a \"nats\" object)")
+}
+
+func (d *displayOpts) resolve(env *Env) error {
+	if d.forceJSON && d.forceJSONC {
+		return fmt.Errorf("--json and --jsonc are mutually exclusive")
+	}
+	d.comments = env.StdoutIsTTY
+	if d.forceJSONC {
+		d.comments = true
+	}
+	if d.forceJSON {
+		d.comments = false
+	}
+	switch strings.ToLower(d.tz) {
+	case "utc", "":
+		d.loc = time.UTC
+	case "local":
+		d.loc = time.Local
+	default:
+		loc, err := time.LoadLocation(d.tz)
+		if err != nil {
+			return fmt.Errorf("--tz: %w", err)
+		}
+		d.loc = loc
+	}
+	return nil
+}
+
+// view is everything shown for one token.
+type view struct {
+	label   string
+	leading []string // summary comments (JSONC) / stderr lines (plain)
+	header  describe.HeaderContext
+	clock   describe.Clock
+	// status lines (eg the verification result) are leading comments in
+	// JSONC and always go to stderr in plain-JSON mode.
+	status []string
+	// headerStatus are status lines about header members, shown only when
+	// the header (whose comments carry them) is not.
+	headerStatus []string
+	// extra comments for members, keyed by JSON Pointer from the envelope
+	// root ("/header/typ", "/payload/aud").
+	extra map[string][]string
+}
+
+// warn writes lines to stderr, each prefixed with the token's label, if
+// it has one.
+func (v *view) warn(env *Env, lines []string) {
+	for _, l := range lines {
+		if v.label != "" {
+			l = v.label + ": " + l
+		}
+		warnf(env, "%s", l)
+	}
+}
+
+// showOne shows t, after a blank line if sep, for a token whose exit code
+// so far is rc.  It returns the exit code and whether t was shown.
+func (d *displayOpts) showOne(env *Env, t *jws.Token, v *view, sep bool, rc int) (int, bool) {
+	if sep {
+		fmt.Fprintln(env.Stdout)
+	}
+	if err := d.show(env, t, v); err != nil {
+		v.warn(env, []string{err.Error()})
+		return firstFailure(rc, ExitParse), false
+	}
+	return rc, true
+}
+
+// withExtra adds v.extra's comments for the document under prefix.
+func (v *view) withExtra(a jsonc.Annotator, prefix string) jsonc.Annotator {
+	if len(v.extra) == 0 {
+		return a
+	}
+	return func(path jsonc.Path, raw jsontext.Value) []string {
+		out := a(path, raw)
+		if len(path) > 0 {
+			out = append(out, v.extra[prefix+path.Pointer()]...)
+		}
+		return out
+	}
+}
+
+var warningRE = regexp.MustCompile(`\b(WARNING|WEAK|DUPLICATE|DEPRECATED|DRAFT|INVALID|DIAGNOSIS):|\b(EXPIRED|NOT YET VALID)\b`)
+
+// isWarning reports whether a comment is a warning (vs information).
+func isWarning(s string) bool { return warningRE.MatchString(s) }
+
+func validJSON(b []byte) bool {
+	return jsontext.Value(b).IsValid(jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
+}
+
+// payloadDoc returns the payload as a JSON document: itself if it is JSON,
+// else a JSON string of its bytes, plus a comment saying so.
+func payloadDoc(b []byte) ([]byte, string) {
+	if validJSON(b) {
+		v := jsontext.Value(b)
+		if v.Kind() != '{' {
+			return b, "WARNING: payload is JSON but not an object, so it is not a JWT claims set"
+		}
+		return b, ""
+	}
+	s, _ := json.Marshal(string(bytes.ToValidUTF8(b, []byte("�"))))
+	return s, fmt.Sprintf("payload is not JSON (%d bytes); shown as a JSON string", len(b))
+}
+
+// show renders one parsed token.
+func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
+	w := env.Stdout
+	// The header's warnings are comments in it; with no header shown,
+	// they go with the status lines.
+	if d.noHeader || d.raw {
+		v.status = append(v.status, v.headerStatus...)
+	}
+	if d.raw || !d.comments {
+		v.warn(env, v.status)
+	}
+	if d.raw {
+		// Exact bytes, except that a terminal is not sent control
+		// characters from the token.
+		raw := func(b []byte) []byte {
+			if env.StdoutIsTTY {
+				return []byte(safetext.Text(string(b)) + "\n")
+			}
+			return append(append([]byte(nil), b...), '\n')
+		}
+		if !d.noHeader {
+			w.Write(raw(t.HeaderBytes))
+		}
+		if !t.JWE {
+			w.Write(raw(t.PayloadBytes))
+		}
+		return nil
+	}
+	leading := append([]string(nil), v.leading...)
+	if d.comments {
+		leading = append(leading, v.status...)
+	}
+	for _, p := range t.Problems {
+		leading = append(leading, "WARNING: "+p.String())
+	}
+	payloadTimes := append(describe.Patterns{}, describe.DefaultPayloadTimes...)
+	payloadTimes = append(payloadTimes, d.timeFields...)
+	isNATS := d.natsTimes || (!t.JWE && nats.Detect(t.PayloadBytes))
+	if isNATS {
+		payloadTimes = append(payloadTimes, describe.NATSTimes...)
+	}
+	v.header.UnknownCrit = jws.UnknownCrit(&t.Header)
+	v.header.EmbeddedJWK = t.Header.JWK
+	v.header.X5C = t.Header.X5C
+	v.header.JWE = t.JWE
+	headerAnn := v.withExtra(withSecretWarning(describe.Header(describe.DefaultHeaderTimes, v.clock, v.header)), "/header")
+	baseClaims := describe.Claims(payloadTimes, v.clock)
+	if isNATS {
+		times := baseClaims
+		baseClaims = func(path jsonc.Path, raw jsontext.Value) []string {
+			return append(times(path, raw), nats.Annotate(path, raw)...)
+		}
+	}
+	baseClaims = withSecretWarning(baseClaims)
+	claimsAnn := v.withExtra(baseClaims, "/payload")
+
+	headerDoc, headerNote := t.HeaderBytes, ""
+	if !validJSON(headerDoc) {
+		headerDoc, _ = json.Marshal(string(bytes.ToValidUTF8(t.HeaderBytes, []byte("�"))))
+		headerNote = "WARNING: header is not valid JSON; shown as a JSON string"
+	}
+	var pdoc []byte
+	var pnote string
+	if !t.JWE {
+		pdoc, pnote = payloadDoc(t.PayloadBytes)
+	}
+
+	var notes []jsonc.Note
+	var out bytes.Buffer
+	if d.envelope {
+		doc := []byte(`{"header":` + string(headerDoc))
+		if !t.JWE {
+			doc = append(doc, `,"payload":`+string(pdoc)...)
+		}
+		doc = append(doc, '}')
+		if headerNote != "" {
+			leading = append(leading, headerNote)
+		}
+		if pnote != "" {
+			leading = append(leading, pnote)
+		}
+		if t.JWE {
+			leading = append(leading, "encrypted (JWE); payload not shown")
+		}
+		p := &jsonc.Printer{Comments: d.comments, Annotate: func(path jsonc.Path, raw jsontext.Value) []string {
+			if len(path) == 0 {
+				return nil
+			}
+			switch path[0] {
+			case "header":
+				return headerAnn(path[1:], raw)
+			case "payload":
+				return claimsAnn(path[1:], raw)
+			}
+			return nil
+		}}
+		if err := p.Print(&out, doc, leading...); err != nil {
+			return err
+		}
+		notes = p.Notes
+	} else {
+		// docLeading goes before the first document only; leading itself
+		// is kept for the stderr routing below.
+		docLeading := slices.Clip(leading)
+		if !d.noHeader {
+			hl := append(docLeading, "JOSE header")
+			if headerNote != "" {
+				hl = append(hl, headerNote)
+			}
+			p := &jsonc.Printer{Comments: d.comments, Annotate: headerAnn}
+			if err := p.Print(&out, headerDoc, hl...); err != nil {
+				return err
+			}
+			notes = append(notes, prefixNotes(p.Notes, "header")...)
+			docLeading = nil
+		}
+		if t.JWE {
+			if d.comments {
+				out.WriteString("// encrypted (JWE); payload not shown\n")
+			}
+		} else {
+			pl := append(docLeading, "payload")
+			if t.PayloadIsJSONObject() {
+				pl[len(pl)-1] = "JWT claims"
+			}
+			if pnote != "" {
+				pl = append(pl, pnote)
+			}
+			p := &jsonc.Printer{Comments: d.comments, Annotate: claimsAnn}
+			if err := p.Print(&out, pdoc, pl...); err != nil {
+				return err
+			}
+			notes = append(notes, prefixNotes(p.Notes, "payload")...)
+		}
+	}
+	if _, err := w.Write(out.Bytes()); err != nil {
+		return err
+	}
+	if !d.comments {
+		// Plain JSON: route the warnings (not the informational comments) to stderr.
+		var lines []string
+		for _, l := range leading {
+			if isWarning(l) {
+				lines = append(lines, l)
+			}
+		}
+		if headerNote != "" {
+			lines = append(lines, headerNote)
+		}
+		if strings.HasPrefix(pnote, "WARNING") {
+			lines = append(lines, pnote)
+		}
+		for _, n := range notes {
+			if isWarning(n.Text) {
+				lines = append(lines, n.Path.Pointer()+": "+n.Text)
+			}
+		}
+		v.warn(env, lines)
+	}
+	return nil
+}
+
+// withSecretWarning adds a warning to any string that looks like private
+// key material, unless a has already warned about the value.
+func withSecretWarning(a jsonc.Annotator) jsonc.Annotator {
+	return func(path jsonc.Path, raw jsontext.Value) []string {
+		out := a(path, raw)
+		if slices.ContainsFunc(out, isWarning) || raw == nil || raw.Kind() != '"' {
+			return out
+		}
+		var s string
+		if json.Unmarshal(raw, &s) != nil {
+			return out
+		}
+		switch {
+		case nats.LooksLikeSeed(s):
+			out = append(out, "WARNING: this looks like an nkey seed or private key: private key material in a token")
+		case strings.Contains(s, "PRIVATE KEY-----"):
+			out = append(out, "WARNING: PEM PRIVATE KEY in a token")
+		}
+		return out
+	}
+}
+
+func prefixNotes(ns []jsonc.Note, seg string) []jsonc.Note {
+	out := make([]jsonc.Note, len(ns))
+	for i, n := range ns {
+		out[i] = jsonc.Note{Path: append(jsonc.Path{seg}, n.Path...), Text: n.Text}
+	}
+	return out
+}
