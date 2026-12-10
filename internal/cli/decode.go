@@ -20,12 +20,12 @@ func runDecode(env *Env, args []string) int {
 		return fs.failf(ExitUsage, "%v", err)
 	}
 	return eachToken(fs, env, &in, pos, func(t *jws.Token, label string, sep bool) (int, bool) {
-		v := &view{label: label, clock: describe.Clock{Now: env.Now(), Loc: d.loc}}
+		v := &view{label: label, clock: describe.Clock{Now: d.now(env), Loc: d.loc}}
 		summary := "signature NOT verified (decode only)"
 		if label != "" {
 			summary = label + ": " + summary
 		}
-		v.leading = []string{summary}
+		v.leading = append([]string{summary}, d.atNote()...)
 		if !t.JWE && nats.V1(t) {
 			v.status = append(v.status, nats.V1Warning)
 		}

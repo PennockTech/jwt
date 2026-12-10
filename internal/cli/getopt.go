@@ -103,6 +103,11 @@ func (s *optSet) parse(args []string) ([]string, error) {
 			// to the command, which refuses it without echoing it.
 			operands = append(operands, a)
 
+		case len(a) > 1 && a[0] == '-' && a[1] >= '0' && a[1] <= '9':
+			// A negative number or duration ("-2h", "-5"): no option is a
+			// digit, so this is an operand.
+			operands = append(operands, a)
+
 		case strings.HasPrefix(a, "--"):
 			name, val, hasVal := strings.Cut(a[2:], "=")
 			if name == "help" && !hasVal {

@@ -26,9 +26,11 @@ type displayOpts struct {
 	tz                    string
 	timeFields            stringList
 	natsTimes             bool
+	at                    whenFlag
 
 	comments bool
 	loc      *time.Location
+	atTime   time.Time // the --at time, if given
 }
 
 // registerFormat registers only the choice of JSONC or JSON, for commands
@@ -48,6 +50,7 @@ func (d *displayOpts) register(fs *optSet) {
 	fs.BoolVar(&d.raw, "raw", false, "print the decoded header and payload bytes exactly, unformatted (on a terminal, control characters are escaped)")
 	fs.StringVar(&d.tz, "tz", "UTC", `time zone for time comments: "UTC", "local", or an IANA zone name`)
 	fs.Var(&d.timeFields, "time-field", "additional NumericDate field, as a JSON Pointer; '*' matches any member (repeatable)")
+	fs.Var(&d.at, "at", "judge times as at `TIME` (RFC 3339, epoch seconds, or a duration from now such as -2h), not now: was the token valid then?")
 	fs.BoolVar(&d.natsTimes, "nats", false, "NATS JWT: annotate NATS time fields and nkeys (automatic when the payload has a \"nats\" object)")
 }
 
@@ -74,7 +77,31 @@ func (d *displayOpts) resolve(env *Env) error {
 		}
 		d.loc = loc
 	}
+	if d.at.set {
+		secs, err := d.at.resolve(env.Now())
+		if err != nil {
+			return fmt.Errorf("--at: %w", err)
+		}
+		d.atTime = time.Unix(secs, 0)
+	}
 	return nil
+}
+
+// now is the time that token times are judged against: --at, or now.
+// Only token times: fetches and caching always use the real clock.
+func (d *displayOpts) now(env *Env) time.Time {
+	if d.at.set {
+		return d.atTime
+	}
+	return env.Now()
+}
+
+// atNote is the status line that says times were judged at --at, if given.
+func (d *displayOpts) atNote() []string {
+	if !d.at.set {
+		return nil
+	}
+	return []string{"times judged as at " + d.atTime.In(d.loc).Format(time.RFC3339) + " (--at), not now"}
 }
 
 // view is everything shown for one token.

@@ -82,6 +82,10 @@ func TimeComment(raw jsontext.Value, field string, c Clock) []string {
 		return []string{"WARNING: unparseable number"}
 	}
 	secs, _ := f.Float64()
+	if !math.IsInf(secs, 0) && secs > maxPlausible && secs/1000 <= maxPlausible && secs >= 1e11 {
+		ms := time.UnixMilli(int64(secs)).UTC().Format(time.RFC3339)
+		return []string{"WARNING: not a plausible time; as milliseconds it would be " + ms + ", but a NumericDate is in seconds (RFC 7519)"}
+	}
 	if math.IsInf(secs, 0) || secs < 0 || secs > maxPlausible {
 		return []string{"WARNING: not a plausible time"}
 	}

@@ -143,6 +143,7 @@ func runVerify(env *Env, args []string) int {
 	}
 	vr := &verifier{
 		env:       env,
+		now:       func() time.Time { return d.now(env) },
 		co:        &co,
 		diagnose:  po.diagnose,
 		verbose:   in.verbose,
@@ -173,9 +174,10 @@ func runVerify(env *Env, args []string) int {
 	}
 
 	return eachToken(fs, env, &in, pos, func(t *jws.Token, label string, sep bool) (int, bool) {
-		v := &view{label: label, clock: describe.Clock{Now: env.Now(), Loc: d.loc, Leeway: co.leeway}}
+		v := &view{label: label, clock: describe.Clock{Now: d.now(env), Loc: d.loc, Leeway: co.leeway}}
 		v.header.Verifying, v.header.IgnoreUnknownCrit = true, po.ignoreUnknownCrit
 		v.status = append(v.status, setupStatus...)
+		v.status = append(v.status, d.atNote()...)
 		rc := vr.check(t, v)
 		if quiet {
 			if rc != ExitOK {
@@ -199,6 +201,7 @@ func runVerify(env *Env, args []string) int {
 // verifier verifies tokens for one verify command.
 type verifier struct {
 	env        *Env
+	now        func() time.Time // token time: --at, or now
 	ring       *keyring
 	pol        jws.Policy
 	co         *claimOpts
@@ -315,7 +318,7 @@ func (vr *verifier) verifyOne(t *jws.Token, keys []*jwk.Key, v *view, extra []cl
 		}
 	}
 
-	fails := append(claims.Validate(t.Header.Typ, t.PayloadBytes, vr.co.expect(vr.env.Now())), extra...)
+	fails := append(claims.Validate(t.Header.Typ, t.PayloadBytes, vr.co.expect(vr.now())), extra...)
 	if len(fails) == 0 {
 		msg := "claims OK"
 		if !claims.IsClaimsSet(t.PayloadBytes) {
