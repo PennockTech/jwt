@@ -66,7 +66,7 @@ func TestRFCVectors(t *testing.T) {
 	}
 	for _, v := range m.Vectors {
 		t.Run(v.Name, func(t *testing.T) {
-			tok, err := jws.Parse(string(readFile(t, v.Token)))
+			tok, err := jws.Parse(jws.Clean(string(readFile(t, v.Token))))
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -9,17 +9,20 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nats-io/nkeys"
+
 	"go.pennock.tech/jwt/internal/describe"
 	"go.pennock.tech/jwt/jose/alg"
 	"go.pennock.tech/jwt/jose/claims"
 	"go.pennock.tech/jwt/jose/jwk"
 	"go.pennock.tech/jwt/jose/jws"
+	"go.pennock.tech/jwt/nats"
 )
 
 // natsMLDSAContext is the FIPS 204 context string that nats-io/jwt v2.9.0
 // uses for ML-DSA JWTs.  RFC 9964 requires the empty context, so this is
 // only ever used when asked for.
-const natsMLDSAContext = "NATS jwt v2"
+const natsMLDSAContext = nats.MLDSAContext
 
 // policyOpts are the verification policy flags.
 type policyOpts struct {
@@ -132,6 +135,8 @@ func runVerify(env *Env, args []string) int {
 		co    claimOpts
 		ro    remoteOpts
 		quiet bool
+
+		natsIssuerKeys stringList
 	)
 	in.register(fs)
 	d.register(fs)
@@ -139,6 +144,7 @@ func runVerify(env *Env, args []string) int {
 	po.register(fs)
 	co.register(fs)
 	ro.register(fs)
+	fs.Var(&natsIssuerKeys, "issuer-key", "NATS: the issuer's full public `NKEY`, or a file of them (repeatable); must match iss")
 	fs.BoolVar(&quiet, "q", false, "quiet: no token output; only the exit status and errors on stderr")
 	fs.BoolVar(&quiet, "quiet", false, "same as -q")
 	pos, err := parseArgs(fs, args)
@@ -154,10 +160,14 @@ func runVerify(env *Env, args []string) int {
 		warnf(env, "%v", err)
 		return ExitUsage
 	}
-	if !ko.any() && !ro.any() && !pol.AllowNone {
-		warnf(env, "verify: %v", errNoKeys)
+	issuerKeys, err := resolveIssuerKeys(env, natsIssuerKeys)
+	if err != nil {
+		warnf(env, "%v", err)
 		return ExitUsage
 	}
+	// With no key source, only NATS tokens (which carry or name their
+	// issuer key) and --allow-none tokens can be verified.
+	noSources := !ko.any() && !ro.any()
 	if ro.issuer != "" && ro.issuerFromToken {
 		warnf(env, "verify: --issuer and --issuer-from-token conflict")
 		return ExitUsage
@@ -206,16 +216,40 @@ func runVerify(env *Env, args []string) int {
 			v.label = src.label
 		}
 		v.status = append(v.status, setupStatus...)
-		var rc int
-		keys, sets, kstatus, kerr := ring.keys(t, ro.issuerFromToken)
+		var (
+			rc      int
+			keys    []*jwk.Key
+			sets    []*remoteSet
+			kstatus []string
+			kerr    error
+			extra   []claims.Failure
+		)
+		isNATS := !t.JWE && nats.Detect(t.PayloadBytes)
+		if isNATS {
+			extra = nats.Check(t)
+		}
+		switch {
+		case isNATS && (len(issuerKeys) > 0 || noSources):
+			keys, kstatus, kerr = nats.IssuerKeys(t, issuerKeys)
+		case noSources && t.Header.Alg != "none":
+			kerr = errNoKeys
+		default:
+			keys, sets, kstatus, kerr = ring.keys(t, ro.issuerFromToken)
+		}
 		v.status = append(v.status, kstatus...)
 		reportNotes(false)
 		if kerr != nil {
 			v.status = append(v.status, fmt.Sprintf("signature FAILED (key): %v", kerr))
 			rc = ExitKey
+			if errors.Is(kerr, errNoKeys) {
+				rc = ExitUsage
+			}
 		} else {
 			mark := len(v.status)
-			rc = verifyOne(t, keys, pol, &po, &co, env.Now(), v, in.verbose)
+			rc = verifyOne(t, keys, pol, &po, &co, env.Now(), v, in.verbose, extra)
+			if rc == ExitSignature && isNATS && pol.Options.MLDSAContext == "" && strings.HasPrefix(t.Header.Alg, "ML-DSA-") && !po.diagnose {
+				v.status = append(v.status, fmt.Sprintf("hint: nats-io/jwt v2.9.0 signs ML-DSA JWTs with context %q, not RFC 9964's empty context; --diagnose checks, --nats-mldsa-context accepts", natsMLDSAContext))
+			}
 			// Key rotation: an unknown kid with cached keys earns one refetch.
 			if rc == ExitKey && t.Header.KID != "" {
 				did, rerr := ring.refresh(sets)
@@ -225,7 +259,7 @@ func runVerify(env *Env, args []string) int {
 					v.status = v.status[:mark]
 					v.status = append(v.status, fmt.Sprintf("kid %q not in cached keys: refetched", t.Header.KID))
 					keys, _, _, _ = ring.keys(t, ro.issuerFromToken)
-					rc = verifyOne(t, keys, pol, &po, &co, env.Now(), v, in.verbose)
+					rc = verifyOne(t, keys, pol, &po, &co, env.Now(), v, in.verbose, extra)
 				}
 			}
 		}
@@ -265,7 +299,7 @@ func runVerify(env *Env, args []string) int {
 }
 
 // verifyOne verifies t, records the outcome in v, and returns the exit code.
-func verifyOne(t *jws.Token, keys []*jwk.Key, pol jws.Policy, po *policyOpts, co *claimOpts, now time.Time, v *view, verbose bool) int {
+func verifyOne(t *jws.Token, keys []*jwk.Key, pol jws.Policy, po *policyOpts, co *claimOpts, now time.Time, v *view, verbose bool, extra []claims.Failure) int {
 	res, err := jws.Verify(t, keys, pol)
 	if err != nil {
 		kind := jws.KindOf(err)
@@ -302,7 +336,7 @@ func verifyOne(t *jws.Token, keys []*jwk.Key, pol jws.Policy, po *policyOpts, co
 		}
 	}
 
-	fails := claims.Validate(t.Header.Typ, t.PayloadBytes, co.expect(now))
+	fails := append(claims.Validate(t.Header.Typ, t.PayloadBytes, co.expect(now)), extra...)
 	if len(fails) == 0 {
 		msg := "claims OK"
 		if co.ignoreExp {
@@ -411,4 +445,39 @@ func diagnose(t *jws.Token, keys []*jwk.Key, pol jws.Policy, kind jws.ErrKind) [
 		out = append(out, "DIAGNOSIS: no alternative tried would have verified")
 	}
 	return out
+}
+
+// resolveIssuerKeys turns --issuer-key values into full public nkeys: each
+// value is an nkey, or a file whose whitespace-separated words include
+// public nkeys.
+func resolveIssuerKeys(env *Env, vals []string) ([]string, error) {
+	var out []string
+	for _, v := range vals {
+		if info, err := nkeys.Inspect(v); err == nil {
+			switch info.Kind {
+			case nkeys.KindSeed, nkeys.KindPrivate:
+				// Never echo private material, even abbreviated.
+				return nil, fmt.Errorf("--issuer-key: that is a %s (private key material, now visible in your shell history and ps(1)), not a public key", info.Kind)
+			case nkeys.KindID:
+				return nil, fmt.Errorf("--issuer-key: %s is a hash ID; the full public key is needed", nats.Abbrev(v))
+			}
+			out = append(out, strings.TrimSpace(v))
+			continue
+		}
+		data, err := env.ReadFile(v)
+		if err != nil {
+			return nil, fmt.Errorf("--issuer-key %s: not an nkey, and not readable as a file: %w", nats.Abbrev(v), err)
+		}
+		n := 0
+		for w := range strings.FieldsSeq(string(data)) {
+			if info, err := nkeys.Inspect(w); err == nil && info.Kind == nkeys.KindPublic {
+				out = append(out, w)
+				n++
+			}
+		}
+		if n == 0 {
+			return nil, fmt.Errorf("--issuer-key %s: no public nkeys in file", v)
+		}
+	}
+	return out, nil
 }

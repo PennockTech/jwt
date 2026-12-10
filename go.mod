@@ -1,10 +1,11 @@
 module go.pennock.tech/jwt
 
-go 1.27
+go 1.27.0
 
 require (
 	github.com/cloudflare/circl v1.6.5
 	github.com/decred/dcrd/dcrec/secp256k1/v4 v4.4.1
+	github.com/nats-io/nkeys v0.5.0
 )
 
 require (

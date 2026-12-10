@@ -96,9 +96,11 @@ func Clean(s string) string {
 }
 
 // Parse decodes a compact JWS or JWE.  It returns an error only when nothing
-// useful can be decoded; lesser issues are recorded in Token.Problems.
+// useful can be decoded; lesser issues are recorded in Token.Problems.  raw
+// is taken exactly: whitespace anywhere, even a trailing newline, is a
+// problem (and Verify refuses the token).  Callers reading tokens from
+// files or headers use Clean first.
 func Parse(raw string) (*Token, error) {
-	raw = Clean(raw)
 	t := &Token{Raw: raw, Segments: strings.Split(raw, ".")}
 	switch len(t.Segments) {
 	case 3:

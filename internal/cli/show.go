@@ -13,6 +13,7 @@ import (
 	"go.pennock.tech/jwt/internal/describe"
 	"go.pennock.tech/jwt/internal/jsonc"
 	"go.pennock.tech/jwt/jose/jws"
+	"go.pennock.tech/jwt/nats"
 )
 
 // displayOpts are the output options shared by decode and verify.
@@ -40,7 +41,7 @@ func (d *displayOpts) register(fs *flag.FlagSet) {
 	fs.BoolVar(&d.raw, "raw", false, "print the decoded header and payload bytes exactly, unformatted")
 	fs.StringVar(&d.tz, "tz", "UTC", `time zone for time comments: "UTC", "local", or an IANA zone name`)
 	fs.Var(&d.timeFields, "time-field", "additional NumericDate field, as a JSON Pointer; '*' matches any member (repeatable)")
-	fs.BoolVar(&d.natsTimes, "nats", false, "annotate NATS time fields (automatic when the payload has a \"nats\" member)")
+	fs.BoolVar(&d.natsTimes, "nats", false, "NATS JWT: annotate NATS time fields and nkeys (automatic when the payload has a \"nats\" object)")
 }
 
 func (d *displayOpts) resolve(env *Env) error {
@@ -120,15 +121,6 @@ func payloadDoc(b []byte) ([]byte, string) {
 	return s, fmt.Sprintf("payload is not JSON (%d bytes); shown as a JSON string", len(b))
 }
 
-func hasNATS(payload []byte) bool {
-	var m map[string]jsontext.Value
-	if json.Unmarshal(payload, &m, jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true)) != nil {
-		return false
-	}
-	_, ok := m["nats"]
-	return ok
-}
-
 // show renders one parsed token.
 func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 	w := env.Stdout
@@ -159,7 +151,8 @@ func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 	}
 	payloadTimes := append(describe.Patterns{}, describe.DefaultPayloadTimes...)
 	payloadTimes = append(payloadTimes, d.timeFields...)
-	if d.natsTimes || (!t.JWE && hasNATS(t.PayloadBytes)) {
+	isNATS := d.natsTimes || (!t.JWE && nats.Detect(t.PayloadBytes))
+	if isNATS {
 		payloadTimes = append(payloadTimes, describe.NATSTimes...)
 	}
 	v.header.UnknownCrit = jws.UnknownCrit(&t.Header)
@@ -167,7 +160,14 @@ func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 	v.header.X5C = t.Header.X5C
 	v.header.JWE = t.JWE
 	headerAnn := v.withExtra(describe.Header(describe.DefaultHeaderTimes, v.clock, v.header), "/header")
-	claimsAnn := v.withExtra(describe.Claims(payloadTimes, v.clock), "/payload")
+	baseClaims := describe.Claims(payloadTimes, v.clock)
+	if isNATS {
+		times := baseClaims
+		baseClaims = func(path jsonc.Path, raw jsontext.Value) []string {
+			return append(times(path, raw), nats.Annotate(path, raw)...)
+		}
+	}
+	claimsAnn := v.withExtra(baseClaims, "/payload")
 
 	headerDoc, headerNote := t.HeaderBytes, ""
 	if !validJSON(headerDoc) {
