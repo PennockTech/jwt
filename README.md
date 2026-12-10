@@ -305,7 +305,6 @@ HMAC keys with `--key`, `--secret-file` or `--secret-env`.
     valid JSON fails.
 - **`--diagnose`.** After a failure, this retries likely mistakes and reports
   any that would have verified. It never accepts the token. It tries:
-  - the other ML-DSA context;
   - an HMAC secret without its trailing newline, or decoded from
     base64/hex;
   - ignoring the `kid`;
@@ -419,7 +418,7 @@ the token, not that `iss` is anyone you trust. `verify` then exits 8, not 0,
 and says so. Pin the issuer with `--iss`, `--issuer-nkey` or
 `--issuer-nkey-seed` for exit 0.
 
-`verify` also applies the nats-io/jwt v2.9.0 binding rules:
+`verify` also applies the nats-io/jwt v2.9.1 binding rules:
 
 - The issuer's role must suit the claim type. Operators issue operator and
   account JWTs; accounts (or their operator) issue activations; accounts
@@ -457,14 +456,13 @@ stdin, never from the command line. Only `gen`, `export --private` and
 `import --private` print one.
 
 This proves who signed a token, not that the signer is trusted: the output
-says so. The identity binding and claims version rules of nats-io/jwt v2.9.0
+says so. The identity binding and claims version rules of nats-io/jwt v2.9.1
 are reported as `NATS:` claim failures. `nsc` and nats-server remain authoritative.
 
-**ML-DSA context.** RFC 9964 requires the empty FIPS 204 context. The
-nats-io/jwt v2.9.0 library signs with `"NATS jwt v2"` instead, so by default
-those tokens fail, with a hint. `--nats-mldsa-context` (or the general
-`--mldsa-context STRING`) accepts them. A context is never applied
-implicitly.
+**ML-DSA context.** ML-DSA JWTs are signed and verified with the empty
+FIPS 204 context, as RFC 9964 requires, and as nats-io/jwt v2.9.1 and later
+do. Tokens from nats-io/jwt v2.9.0, now retracted, used the context
+`"NATS jwt v2"` and do not verify: re-issue them.
 
 ## Development
 

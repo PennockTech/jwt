@@ -125,22 +125,12 @@ func TestSign(t *testing.T) {
 		{"bad exp", []string{"sign", "-k", es256, "--exp", "soon"}, `{}`, ExitUsage, "not a duration"},
 		{"any+times", []string{"sign", "-k", es256, "--any-payload", "--iat"}, `{}`, ExitUsage, "cannot be combined"},
 		{"two payloads", []string{"sign", "-k", es256, "a", "b"}, ``, ExitUsage, "at most one"},
-		{"ctx conflict", []string{"sign", "-k", es256, "--mldsa-context", "x", "--nats-mldsa-context"}, `{}`, ExitUsage, "conflict"},
+		{"ctx flag removed", []string{"sign", "-k", es256, "--mldsa-context", "x"}, `{}`, ExitUsage, "mldsa-context"},
 	} {
 		r := runMem(t, files, c.in, c.args...)
 		if r.code != c.code || !strings.Contains(r.stderr, c.msg) {
 			t.Errorf("%s: got %d %q, want %d %q", c.name, r.code, r.stderr, c.code, c.msg)
 		}
-	}
-
-	// ML-DSA with the NATS context verifies only with that context.
-	r = runMem(t, files, `{"sub":"x"}`, "sign", "--nats-mldsa-context", "-k", corpus+"rfc9964/ML-DSA-44.priv.jwk")
-	tok := strings.TrimSpace(r.stdout)
-	if v := runCLI(t, "", false, nil, "verify", "-q", "-k", corpus+"rfc9964/ML-DSA-44.pub.jwk", tok); v.code != ExitSignature {
-		t.Errorf("NATS-context token verified with empty context: %d", v.code)
-	}
-	if v := runCLI(t, "", false, nil, "verify", "-q", "--nats-mldsa-context", "-k", corpus+"rfc9964/ML-DSA-44.pub.jwk", tok); v.code != ExitOK {
-		t.Errorf("NATS-context token: %d %s", v.code, v.stderr)
 	}
 }
 

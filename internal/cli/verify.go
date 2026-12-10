@@ -26,7 +26,6 @@ type policyOpts struct {
 	allowWeak         bool
 	ignoreUnknownCrit bool
 	noDraftAlgs       bool
-	mldsa             mldsaOpts
 	diagnose          bool
 }
 
@@ -37,8 +36,7 @@ func (p *policyOpts) register(fs *optSet) {
 	fs.BoolVar(&p.allowWeak, "allow-weak-crypto", false, "accept keys below the minimum strength (eg RSA < 2048 bits, short HMAC secrets)")
 	fs.BoolVar(&p.ignoreUnknownCrit, "ignore-unknown-crit", false, `accept "crit" header names this tool does not implement`)
 	fs.BoolVar(&p.noDraftAlgs, "no-draft-algs", false, "refuse algorithms only defined in Internet-Drafts (SLH-DSA)")
-	p.mldsa.register(fs)
-	fs.BoolVar(&p.diagnose, "diagnose", false, "on failure, try likely mistakes (ML-DSA context, newline in secret, kid) and report what would have verified")
+	fs.BoolVar(&p.diagnose, "diagnose", false, "on failure, try likely mistakes (newline in secret, secret encoding, kid) and report what would have verified")
 }
 
 func (p *policyOpts) policy() (jws.Policy, error) {
@@ -56,10 +54,6 @@ func (p *policyOpts) policy() (jws.Policy, error) {
 			algs = append(algs, al.Name)
 		}
 	}
-	ctx, err := p.mldsa.context()
-	if err != nil {
-		return jws.Policy{}, err
-	}
 	return jws.Policy{
 		Algs:              algs,
 		KID:               p.kid,
@@ -67,7 +61,6 @@ func (p *policyOpts) policy() (jws.Policy, error) {
 		AllowWeak:         p.allowWeak,
 		IgnoreUnknownCrit: p.ignoreUnknownCrit,
 		NoDraftAlgs:       p.noDraftAlgs,
-		Options:           alg.Options{MLDSAContext: ctx},
 	}, nil
 }
 
@@ -270,9 +263,6 @@ func (vr *verifier) check(t *jws.Token, v *view) int {
 	}
 	mark := len(v.status)
 	rc = vr.verifyOne(t, keys, v, extra)
-	if rc == ExitSignature && isNATS && vr.pol.Options.MLDSAContext == "" && strings.HasPrefix(t.Header.Alg, "ML-DSA-") && !vr.diagnose {
-		v.status = append(v.status, fmt.Sprintf("hint: nats-io/jwt v2.9.0 signs ML-DSA JWTs with context %q, not RFC 9964's empty context; --diagnose checks, --nats-mldsa-context accepts", nats.MLDSAContext))
-	}
 	// Key rotation: an unknown kid with cached keys earns one refetch.
 	if rc == ExitKey && t.Header.KID != "" {
 		did, rerr := vr.ring.refresh(sets)
@@ -377,21 +367,6 @@ func diagnose(t *jws.Token, keys []*jwk.Key, pol jws.Policy, kind jws.ErrKind) [
 		}
 	}
 	retry := kind == jws.KindSignature || kind == jws.KindPolicy
-	if retry && a != nil && a.Family == alg.FamMLDSA {
-		alt := nats.MLDSAContext
-		if pol.Options.MLDSAContext != "" {
-			alt = ""
-		}
-		p := pol
-		p.Options.MLDSAContext = alt
-		if r, weak := try(keys, p); r != nil {
-			how := fmt.Sprintf("ML-DSA context %q (--nats-mldsa-context, as nats-io/jwt signs; not RFC 9964)", alt)
-			if alt == "" {
-				how = "the empty ML-DSA context that RFC 9964 requires (omit the context flags)"
-			}
-			say("would verify with %s using %s%s", how, r.Key.Label(), weak)
-		}
-	}
 	if retry && a != nil && a.Family == alg.FamHMAC {
 		for _, k := range keys {
 			h, ok := k.Key.(alg.HMACKey)

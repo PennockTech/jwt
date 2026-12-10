@@ -15,7 +15,6 @@ import (
 	"go.pennock.tech/jwt/jose/alg"
 	"go.pennock.tech/jwt/jose/jwk"
 	"go.pennock.tech/jwt/jose/jws"
-	"go.pennock.tech/jwt/nats"
 )
 
 // whenFlag is a time given as a duration from now ("1h", "-5m", "30d",
@@ -193,29 +192,6 @@ func buildHeader(algName, kid, typ string, extra []byte) ([]byte, error) {
 	return writeObject(out)
 }
 
-// mldsaOpts are the ML-DSA context options of sign and verify.
-type mldsaOpts struct {
-	ctx  string
-	nats bool
-}
-
-func (m *mldsaOpts) register(fs *optSet) {
-	fs.StringVar(&m.ctx, "mldsa-context", "", "ML-DSA context `STRING` (RFC 9964 requires empty, the default)")
-	fs.BoolVar(&m.nats, "nats-mldsa-context", false, fmt.Sprintf("use the ML-DSA context %q that nats-io/jwt uses (not RFC 9964)", nats.MLDSAContext))
-}
-
-// context is the ML-DSA context to use.  The NATS context is used only
-// when asked for: RFC 9964 requires the empty one.
-func (m *mldsaOpts) context() (string, error) {
-	if !m.nats {
-		return m.ctx, nil
-	}
-	if m.ctx != "" && m.ctx != nats.MLDSAContext {
-		return "", usageError{errors.New("--mldsa-context and --nats-mldsa-context conflict")}
-	}
-	return nats.MLDSAContext, nil
-}
-
 // refuseEmbedded refuses to sign data (a payload or header) that holds
 // private key material, unless allowed: the token would publish the key.
 func refuseEmbedded(fs *optSet, what string, data []byte, allowed bool) int {
@@ -234,7 +210,6 @@ func runSign(env *Env, args []string) int {
 		"Signs the payload (a JSON object; default stdin) and prints the compact token.")
 	var (
 		ko                    keyOpts
-		mo                    mldsaOpts
 		algName, kid, typ     string
 		noKid, noTyp          bool
 		headerFile            string
@@ -255,7 +230,6 @@ func runSign(env *Env, args []string) int {
 	fs.Var(&exp, "exp", "set exp: duration from now (1h, 30d), RFC 3339 time, or epoch seconds")
 	fs.Var(&nbf, "nbf", "set nbf: duration from now (-5m), RFC 3339 time, or epoch seconds")
 	fs.BoolVar(&deterministic, "deterministic", false, "ML-DSA/SLH-DSA: deterministic rather than hedged signing (reproducible output)")
-	mo.register(fs)
 	fs.BoolVar(&allowWeak, "allow-weak-crypto", false, "sign with a key below the minimum strength")
 	fs.BoolVar(&anyPayload, "any-payload", false, "sign the input bytes exactly, even if not a JSON object")
 	fs.BoolVar(&compact, "compact", false, "minify the JSON payload before signing")
@@ -270,10 +244,6 @@ func runSign(env *Env, args []string) int {
 	}
 	if !ko.any() {
 		return fs.failf(ExitUsage, "no key: give --key, --secret-file or --secret-env")
-	}
-	mldsaCtx, err := mo.context()
-	if err != nil {
-		return fs.failf(ExitUsage, "%v", err)
 	}
 	if anyPayload && (iat || exp.set || nbf.set || compact) {
 		return fs.failf(ExitUsage, "--any-payload cannot be combined with --iat, --exp, --nbf or --compact")
@@ -407,7 +377,7 @@ func runSign(env *Env, args []string) int {
 	}
 
 	input := b64.EncodeURL(header) + "." + b64.EncodeURL(payload)
-	opts := &alg.Options{MLDSAContext: mldsaCtx, Deterministic: deterministic}
+	opts := &alg.Options{Deterministic: deterministic}
 	sig, err := a.Sign(rand.Reader, key.Key, []byte(input), opts)
 	if err != nil {
 		return fs.failf(ExitKey, "%v", err)
@@ -420,9 +390,7 @@ func runSign(env *Env, args []string) int {
 		pub := key.Public()
 		// The header's kid may come from --kid or --header-file, not the key.
 		pub.Alg, pub.KID = a.Name, t.Header.KID
-		_, err = jws.Verify(t, []*jwk.Key{pub}, jws.Policy{
-			AllowWeak: true, IgnoreUnknownCrit: true, Options: alg.Options{MLDSAContext: mldsaCtx},
-		})
+		_, err = jws.Verify(t, []*jwk.Key{pub}, jws.Policy{AllowWeak: true, IgnoreUnknownCrit: true})
 	}
 	if err != nil {
 		return fs.failf(ExitSignature, "internal error: the new token does not verify: %v", err)

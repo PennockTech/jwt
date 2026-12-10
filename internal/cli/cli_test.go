@@ -19,7 +19,7 @@ var update = flag.Bool("update", false, "rewrite golden files in testdata/golden
 const corpus = "../../testdata/corpus/"
 
 // fixedNow is the clock for golden output, so relative times are stable.
-var fixedNow = time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)
+var fixedNow = time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)
 
 type result struct {
 	code           int

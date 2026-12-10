@@ -4,7 +4,7 @@ go 1.27.0
 
 require (
 	github.com/nats-io/jwt v1.2.2
-	github.com/nats-io/nkeys v0.5.0
+	github.com/nats-io/nkeys v0.5.1
 )
 
 require (

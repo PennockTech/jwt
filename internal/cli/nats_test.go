@@ -13,7 +13,6 @@ import (
 
 	"go.pennock.tech/jwt/internal/b64"
 	"go.pennock.tech/jwt/jose/jws"
-	"go.pennock.tech/jwt/nats"
 )
 
 type natsVectors struct {
@@ -42,15 +41,15 @@ func loadNATSVectors(t *testing.T) *natsVectors {
 	if err := json.Unmarshal(data, &v, json.RejectUnknownMembers(false)); err != nil {
 		t.Fatal(err)
 	}
-	if v.MLDSAContext != nats.MLDSAContext {
-		t.Fatalf("vectors use context %q, code has %q", v.MLDSAContext, nats.MLDSAContext)
+	if v.MLDSAContext != "" {
+		t.Fatalf("vectors use ML-DSA context %q, not RFC 9964's empty context", v.MLDSAContext)
 	}
 	return &v
 }
 
-// TestNATSVectors runs nats-io/jwt v2.9.0's cross-language vectors.  They
-// are signed with the "NATS jwt v2" ML-DSA context, so by default (RFC 9964,
-// empty context) they fail; --nats-mldsa-context accepts them.
+// TestNATSVectors runs nats-io/jwt v2.9.1's cross-language vectors.  They
+// are signed with RFC 9964's empty ML-DSA context.  (v2.9.0, now retracted,
+// signed with a non-standard context.)
 func TestNATSVectors(t *testing.T) {
 	v := loadNATSVectors(t)
 	for _, c := range v.Valid {
@@ -59,24 +58,20 @@ func TestNATSVectors(t *testing.T) {
 			if !c.SelfVerifying {
 				ik = []string{"--issuer-nkey", c.IssuerPublicKey}
 			}
-			r := runCLI(t, "", false, nil, append(append([]string{"verify", "-q"}, ik...), c.Token)...)
-			if r.code != ExitSignature || !strings.Contains(r.stderr, `hint: nats-io/jwt v2.9.0 signs ML-DSA JWTs with context "NATS jwt v2"`) {
-				t.Errorf("default context: got %d\n%s", r.code, r.stderr)
-			}
 			// A token that carries its own issuer key is only self-anchored.
 			want := ExitOK
 			if c.SelfVerifying {
 				want = ExitUntrusted
 			}
-			r = runCLI(t, "", false, nil, append(append([]string{"verify", "-q", "--nats-mldsa-context"}, ik...), c.Token)...)
+			r := runCLI(t, "", false, nil, append(append([]string{"verify", "-q"}, ik...), c.Token)...)
 			if r.code != want {
-				t.Errorf("NATS context: got %d\n%s", r.code, r.stderr)
+				t.Errorf("got %d, want %d\n%s", r.code, want, r.stderr)
 			}
 			if c.SelfVerifying {
 				return
 			}
 			// Without the issuer key, a hash-ID issuer cannot be verified.
-			r = runCLI(t, "", false, nil, "verify", "-q", "--nats-mldsa-context", c.Token)
+			r = runCLI(t, "", false, nil, "verify", "-q", c.Token)
 			if r.code != ExitKey || !strings.Contains(r.stderr, "give its full public key with --issuer-nkey, or its seed with --issuer-nkey-seed") {
 				t.Errorf("no issuer key: got %d\n%s", r.code, r.stderr)
 			}
@@ -87,7 +82,7 @@ func TestNATSVectors(t *testing.T) {
 		code int
 		msg  string
 	}{
-		"mldsa44-empty-context-rejected":                {ExitSignature, "signature verification failed"},
+		"mldsa44-non-empty-context-rejected":            {ExitSignature, "signature verification failed"},
 		"lowercase-mldsa44-header":                      {ExitUnsupported, `unknown or unsupported alg "ml-dsa-44"`},
 		"unsupported-crit-header":                       {ExitParse, `"crit"`},
 		"unsupported-b64-false-header":                  {ExitUnsupported, `"b64": false`},
@@ -107,7 +102,7 @@ func TestNATSVectors(t *testing.T) {
 			if !ok {
 				t.Fatalf("no expectation for new vector %q", c.Name)
 			}
-			args := []string{"verify", "-q", "--nats-mldsa-context"}
+			args := []string{"verify", "-q"}
 			if c.IssuerKey != "" {
 				args = append(args, "--issuer-nkey", c.IssuerKey)
 			}
@@ -133,16 +128,6 @@ func TestNATSVectors(t *testing.T) {
 		}
 		if _, err := jws.Verify(tok, nil, jws.Policy{}); jws.KindOf(err) != jws.KindParse {
 			t.Errorf("library accepted a token with a trailing newline: %v", err)
-		}
-	}
-
-	// The one invalid-for-NATS vector signed with the empty context is
-	// exactly what RFC 9964 specifies, so it verifies by default.
-	for _, c := range v.Invalid {
-		if c.Name == "mldsa44-empty-context-rejected" {
-			if r := runCLI(t, "", false, nil, "verify", "-q", "--issuer-nkey", c.IssuerKey, c.Token); r.code != ExitOK {
-				t.Errorf("RFC 9964 context: got %d\n%s", r.code, r.stderr)
-			}
 		}
 	}
 }
@@ -230,7 +215,7 @@ func TestNATSDecodeGolden(t *testing.T) {
 			t.Fatalf("got %d\n%s", r.code, r.stderr)
 		}
 		golden(t, "nats-user-mldsa44.jsonc", r.stdout)
-		r = runCLI(t, "", false, nil, "verify", "-c", "--nats-mldsa-context", "--issuer-nkey", c.IssuerPublicKey, c.Token)
+		r = runCLI(t, "", false, nil, "verify", "-c", "--issuer-nkey", c.IssuerPublicKey, c.Token)
 		if r.code != ExitOK {
 			t.Fatalf("got %d\n%s", r.code, r.stderr)
 		}

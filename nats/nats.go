@@ -31,11 +31,6 @@ import (
 	"go.pennock.tech/jwt/jose/jws"
 )
 
-// MLDSAContext is the FIPS 204 context string that nats-io/jwt v2.9.0
-// signs ML-DSA JWTs with (nkeys.ContextJWTV2).  RFC 9964 requires the
-// empty context; this package never applies it implicitly.
-const MLDSAContext = nkeys.ContextJWTV2
-
 type serverID struct {
 	ID        string `json:"id"`
 	PublicKey string `json:"public_key"`
@@ -84,7 +79,7 @@ func (c *natsClaims) principalID() string {
 }
 
 // issuerRoles are the roles that may issue each typed claim, as
-// nats-io/jwt v2.9.0's ExpectedPrefixes give them.
+// nats-io/jwt v2.9.1's ExpectedPrefixes give them.
 var issuerRoles = map[string][]nkeys.PrefixByte{
 	"operator":               {nkeys.PrefixByteOperator},
 	"account":                {nkeys.PrefixByteAccount, nkeys.PrefixByteOperator},
@@ -130,7 +125,7 @@ func (c *natsClaims) kind() string {
 	return c.Nats.Type
 }
 
-// V1 reports whether t is a NATS v1 JWT, as nats-io/jwt v2.9.0 decides it:
+// V1 reports whether t is a NATS v1 JWT, as nats-io/jwt v2.9.1 decides it:
 // the legacy alg "ed25519" (in any case) over claims of version 1 or less.
 // A v1 signature covers the base64url payload segment alone, so the header
 // is not signed.  The legacy alg over version 2 claims is an ordinary v2
@@ -327,7 +322,7 @@ func IssuerKeys(t *jws.Token, explicit []IssuerKey) (keys []*jwk.Key, status []s
 	}
 
 	// Post-quantum: some tokens carry their issuer's full key, as
-	// nats-io/jwt v2.9.0's selfVerifyKey allows: a self-signed operator, an
+	// nats-io/jwt v2.9.1's selfVerifyKey allows: a self-signed operator, an
 	// account signed by its principal, and an authorization request's
 	// server key.  Any other token needs the key from the caller.
 	var cands []struct{ ptr, key string }
@@ -367,7 +362,7 @@ func article(s string) string {
 	return "a " + s
 }
 
-// Check applies the NATS identity binding rules that nats-io/jwt v2.9.0
+// Check applies the NATS identity binding rules that nats-io/jwt v2.9.1
 // enforces on decode, returning failures prefixed "NATS:".
 func Check(t *jws.Token) []claims.Failure {
 	c, ok := parse(t.PayloadBytes)
@@ -402,7 +397,7 @@ func Check(t *jws.Token) []claims.Failure {
 	ver := c.version()
 	switch kind := c.kind(); {
 	case ver > libVersion:
-		add("/payload/nats/version", "claims version %d is newer than nats-io/jwt v2.9.0 understands", ver)
+		add("/payload/nats/version", "claims version %d is newer than nats-io/jwt v2.9.1 understands", ver)
 	case signer.IsPostQuantum() && ver < libVersion:
 		add("/payload/nats/version", "a post-quantum JWT requires claims version %d, got %d", libVersion, ver)
 	case strings.EqualFold(t.Header.Alg, "ed25519-nkey") && ver <= 1 && typedKinds[kind]:

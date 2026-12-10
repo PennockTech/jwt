@@ -19,7 +19,6 @@ import (
 	"go.pennock.tech/jwt/internal/b64"
 	"go.pennock.tech/jwt/jose/alg"
 	"go.pennock.tech/jwt/jose/jwk"
-	"go.pennock.tech/jwt/nats"
 )
 
 func hs256(t *testing.T, secret []byte, header, payload string) string {
@@ -76,7 +75,7 @@ func TestVerify(t *testing.T) {
 
 	rfc := corpus + "rfc7515/"
 	mldsaPub := corpus + "rfc9964/ML-DSA-44.pub.jwk"
-	natsTok := mldsaToken(t, nats.MLDSAContext, `{"sub":"x"}`)
+	ctxTok := mldsaToken(t, "NATS jwt v2", `{"sub":"x"}`) // as retracted nats-io/jwt v2.9.0 signed
 	rfcTok := mldsaToken(t, "", `{"sub":"x"}`)
 
 	cases := []struct {
@@ -128,13 +127,8 @@ func TestVerify(t *testing.T) {
 		{"missing key file", nil, []string{"-q", "-k", "/nonexistent", "@" + rfc + "a2-rs256.jws"}, ExitKey, nil, nil},
 		{"garbage token", nil, []string{"-q", "-k", rfc + "a2-rs256.pub.jwk", "a.b"}, ExitParse, nil, nil},
 		{"mldsa rfc", nil, []string{"-k", mldsaPub, rfcTok}, ExitOK, []string{"strength: post-quantum"}, nil},
-		{"mldsa nats ctx refused by default", nil, []string{"-q", "-k", mldsaPub, natsTok}, ExitSignature, nil, nil},
-		{"mldsa nats ctx flag", nil, []string{"-q", "-k", mldsaPub, "--nats-mldsa-context", natsTok}, ExitOK, nil, nil},
-		{"mldsa generic ctx flag", nil, []string{"-q", "-k", mldsaPub, "--mldsa-context", nats.MLDSAContext, natsTok}, ExitOK, nil, nil},
-		{"mldsa ctx flags conflict", nil, []string{"-q", "-k", mldsaPub, "--mldsa-context", "x", "--nats-mldsa-context", natsTok}, ExitUsage, nil, nil},
-		{"mldsa rfc token with nats ctx", nil, []string{"-q", "-k", mldsaPub, "--nats-mldsa-context", rfcTok}, ExitSignature, nil, nil},
-		{"diagnose nats ctx", nil, []string{"-q", "--diagnose", "-k", mldsaPub, natsTok}, ExitSignature, []string{`DIAGNOSIS: would verify with ML-DSA context "NATS jwt v2"`, "NOT accepted"}, nil},
-		{"diagnose empty ctx", nil, []string{"-q", "--diagnose", "--nats-mldsa-context", "-k", mldsaPub, rfcTok}, ExitSignature, []string{"DIAGNOSIS: would verify with the empty ML-DSA context"}, nil},
+		{"mldsa non-empty ctx refused", nil, []string{"-q", "-k", mldsaPub, ctxTok}, ExitSignature, nil, nil},
+		{"ctx flag removed", nil, []string{"-q", "-k", mldsaPub, "--nats-mldsa-context", rfcTok}, ExitUsage, nil, nil},
 		{"multiple tokens first failure wins", nil, []string{"-q", "--secret-file", secretFile, good, expired, "x"}, ExitClaims, []string{"line"}, nil},
 	}
 	for _, c := range cases {

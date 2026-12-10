@@ -88,8 +88,8 @@ func (a *Algorithm) StatusNote() string {
 // Options carries per-operation choices that are not part of the algorithm.
 type Options struct {
 	// MLDSAContext is the FIPS 204 ctx string.  RFC 9964 requires it to be
-	// empty; a non-empty value exists only to diagnose producers which
-	// (incorrectly, for JOSE) use one.
+	// empty, and the CLI never sets it; a non-empty value exists only for
+	// tests that show such signatures are rejected.
 	MLDSAContext string
 	// Deterministic selects deterministic signing where the algorithm offers
 	// both modes (ML-DSA, SLH-DSA).  ECDSA is always randomized; Ed25519/Ed448
