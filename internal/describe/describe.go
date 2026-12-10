@@ -323,7 +323,10 @@ func EmbeddedJWKNotes(raw []byte) []string {
 		return []string{"WARNING: embedded jwk unusable: " + err.Error()}
 	}
 	as := alg.Assess(nil, k.Key)
-	notes := []string{fmt.Sprintf("embedded %s, thumbprint %s", alg.Describe(k.Key), k.Thumbprint)}
+	notes := []string{"embedded " + alg.Describe(k.Key)}
+	if k.Thumbprint != "" {
+		notes[0] += ", thumbprint " + k.Thumbprint
+	}
 	if as.Weak {
 		notes = append(notes, "WEAK: "+as.Reason)
 	}

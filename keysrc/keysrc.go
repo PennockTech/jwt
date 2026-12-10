@@ -58,11 +58,16 @@ func (f *Fetcher) now() time.Time {
 	return time.Now()
 }
 
-// CheckURL refuses anything but https (and http when allowed).
+// CheckURL refuses anything but https (and http when allowed), and any URL
+// with a user name or password: those would be echoed in messages and
+// stored in the cache.
 func (f *Fetcher) CheckURL(u string) error {
 	p, err := url.Parse(u)
 	if err != nil {
-		return err
+		return errors.New("not a valid URL")
+	}
+	if p.User != nil {
+		return errors.New("refusing a URL with a user name or password (not shown)")
 	}
 	switch {
 	case p.Scheme == "https":
@@ -274,7 +279,8 @@ func (f *Fetcher) Get(ctx context.Context, u string, refresh bool) (*Doc, error)
 		return &Doc{URL: u, Body: cached, Cached: true, Fetched: m.Fetched}, nil
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GET %s: %s", u, resp.Status)
+		// Not resp.Status: its reason phrase is the server's own text.
+		return nil, fmt.Errorf("GET %s: HTTP %d %s", u, resp.StatusCode, http.StatusText(resp.StatusCode))
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxBody+1))
 	if err != nil {

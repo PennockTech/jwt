@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"go.pennock.tech/jwt/internal/safetext"
 )
 
 // Exit codes.  1 is deliberately unused: too many things exit 1 without
@@ -164,6 +166,8 @@ type stringList []string
 func (s *stringList) String() string     { return strings.Join(*s, ",") }
 func (s *stringList) Set(v string) error { *s = append(*s, v); return nil }
 
+// warnf writes a message to stderr.  Messages carry text from tokens,
+// files and servers, so any control characters are shown as escapes.
 func warnf(env *Env, format string, args ...any) {
-	fmt.Fprintf(env.Stderr, "jwt: "+format+"\n", args...)
+	fmt.Fprintln(env.Stderr, safetext.Text("jwt: "+fmt.Sprintf(format, args...)))
 }

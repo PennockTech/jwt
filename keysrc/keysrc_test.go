@@ -251,3 +251,11 @@ func TestCachePolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckURLCredentials(t *testing.T) {
+	f := &Fetcher{}
+	err := f.CheckURL("https://alice:hunter2@example.com/jwks")
+	if err == nil || strings.Contains(err.Error(), "hunter2") || strings.Contains(err.Error(), "alice") {
+		t.Errorf("got %v", err)
+	}
+}

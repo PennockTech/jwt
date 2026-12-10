@@ -42,13 +42,28 @@ type Key struct {
 	Source string
 }
 
+// Format shows k's Label for every verb, never its key material: a Go
+// private key printed with %v shows its private numbers.
+func (k *Key) Format(f fmt.State, _ rune) {
+	if k == nil {
+		fmt.Fprint(f, "jwk.Key(nil)")
+		return
+	}
+	fmt.Fprintf(f, "jwk.Key{%s}", k.Label())
+}
+
+// MarshalJSON refuses: use Marshal, which leaves out private material
+// unless asked.
+func (k *Key) MarshalJSON() ([]byte, error) {
+	return nil, errors.New("jwk.Key is not serialized directly; use jwk.Marshal")
+}
+
 // Label describes k for messages: kid, type and size, and source.
 func (k *Key) Label() string {
 	var parts []string
 	if k.KID != "" {
 		parts = append(parts, fmt.Sprintf("kid=%q", k.KID))
-	} else if k.Thumbprint != "" && k.KTY != "oct" {
-		// An oct thumbprint is a hash of the secret: never shown.
+	} else if k.Thumbprint != "" {
 		parts = append(parts, "thumbprint "+k.Thumbprint)
 	}
 	parts = append(parts, k.Describe())
@@ -109,7 +124,7 @@ var ErrUnsupportedKeyType = errors.New("unsupported JWK key type")
 func Parse(data []byte) (*Key, error) {
 	var r raw
 	if err := json.Unmarshal(data, &r); err != nil {
-		return nil, fmt.Errorf("JWK: %w", err)
+		return nil, fmt.Errorf("JWK: %w", opaque(err))
 	}
 	return r.toKey()
 }
@@ -128,7 +143,7 @@ func ParseSet(data []byte) (*Set, error) {
 		Keys []jsontext.Value `json:"keys"`
 	}
 	if err := json.Unmarshal(data, &s); err != nil {
-		return nil, fmt.Errorf("JWK Set: %w", err)
+		return nil, fmt.Errorf("JWK Set: %w", opaque(err))
 	}
 	if s.Keys == nil {
 		return nil, errors.New(`JWK Set: no "keys" member`)
@@ -196,7 +211,10 @@ func (r *raw) toKey() (*Key, error) {
 		return nil, err
 	}
 	members["kty"] = r.KTY
-	k.Thumbprint = Thumbprint(members)
+	if r.KTY != "oct" {
+		// An oct thumbprint would be a hash of the secret.
+		k.Thumbprint = Thumbprint(members)
+	}
 	return k, nil
 }
 

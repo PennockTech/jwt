@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"strings"
 
 	"go.pennock.tech/jwt/jose/alg"
 	"go.pennock.tech/jwt/jose/jwk"
@@ -50,9 +49,9 @@ func (k *keyOpts) loadPrivate(env *Env) (keys []*jwk.Key, notes []string, err er
 
 func (k *keyOpts) loadKeys(env *Env, publicOnly bool) (keys []*jwk.Key, notes []string, err error) {
 	for _, f := range k.keyFiles {
-		data, err := env.ReadFile(f)
+		data, err := readNamed(env, f)
 		if err != nil {
-			return nil, notes, err
+			return nil, notes, fmt.Errorf("--key %w", err)
 		}
 		ks, n, err := jwk.ParseKeyData(data, f)
 		for _, s := range n {
@@ -81,18 +80,19 @@ func (k *keyOpts) loadKeys(env *Env, publicOnly bool) (keys []*jwk.Key, notes []
 		return nil
 	}
 	if k.secretFile != "" {
-		raw, err := env.ReadFile(k.secretFile)
+		raw, err := readNamed(env, k.secretFile)
 		if err != nil {
-			return nil, notes, err
+			return nil, notes, fmt.Errorf("--secret-file %w", err)
 		}
+		defer clear(raw)
 		if err := addSecret(raw, k.secretFile); err != nil {
 			return nil, notes, err
 		}
 	}
 	if k.secretEnv != "" {
-		v := env.Getenv(k.secretEnv)
-		if v == "" {
-			return nil, notes, fmt.Errorf("environment variable %s is empty or unset", k.secretEnv)
+		v, err := getenvNamed(env, "--secret-env", k.secretEnv)
+		if err != nil {
+			return nil, notes, err
 		}
 		if err := addSecret([]byte(v), "$"+k.secretEnv); err != nil {
 			return nil, notes, err
@@ -104,24 +104,49 @@ func (k *keyOpts) loadKeys(env *Env, publicOnly bool) (keys []*jwk.Key, notes []
 	return keys, notes, nil
 }
 
-// decodeSecret decodes an HMAC secret.  A raw secret is used exactly,
-// including any trailing newline; encoded forms ignore surrounding space.
+// decodeSecret decodes an HMAC secret into a new slice.  A raw secret is
+// used exactly, including any trailing newline; encoded forms ignore
+// surrounding space.  Errors never quote the secret: the library errors
+// can (hex quotes the offending character), so they are replaced.
 func decodeSecret(b []byte, enc string) ([]byte, error) {
-	t := strings.TrimSpace(string(b))
+	t := bytes.TrimSpace(b)
+	var out []byte
+	var err error
 	switch enc {
 	case "raw", "":
-		return b, nil
+		return bytes.Clone(b), nil
 	case "base64":
-		return base64.StdEncoding.DecodeString(t)
+		out, err = decodeWith(base64.StdEncoding, t)
 	case "base64url":
-		if strings.HasSuffix(t, "=") {
-			return base64.URLEncoding.DecodeString(t)
+		if bytes.HasSuffix(t, []byte("=")) {
+			out, err = decodeWith(base64.URLEncoding, t)
+		} else {
+			out, err = decodeWith(base64.RawURLEncoding, t)
 		}
-		return base64.RawURLEncoding.DecodeString(t)
 	case "hex":
-		return hex.DecodeString(t)
+		out = make([]byte, hex.DecodedLen(len(t)))
+		if _, err = hex.Decode(out, t); err != nil {
+			clear(out)
+			return nil, errors.New("the secret is not valid hex (contents not shown)")
+		}
+		return out, nil
+	default:
+		return nil, fmt.Errorf("unknown --secret-encoding %q (want raw, base64, base64url or hex)", enc)
 	}
-	return nil, fmt.Errorf("unknown --secret-encoding %q (want raw, base64, base64url or hex)", enc)
+	if err != nil {
+		return nil, fmt.Errorf("the secret is not valid %s (contents not shown)", enc)
+	}
+	return out, nil
+}
+
+func decodeWith(e *base64.Encoding, t []byte) ([]byte, error) {
+	out := make([]byte, e.DecodedLen(len(t)))
+	n, err := e.Decode(out, t)
+	if err != nil {
+		clear(out)
+		return nil, err
+	}
+	return out[:n], nil
 }
 
 // trimNewline strips one trailing LF or CRLF, for --diagnose.

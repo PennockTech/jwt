@@ -79,6 +79,30 @@ unless stdin is a terminal.
 command line with `ps(1)`. Prefer `-` (stdin), `@FILE` or `--env VAR`. HMAC
 secrets are only accepted from `--secret-file` and `--secret-env`.
 
+How `jwt` treats secrets in its messages:
+
+- **Command-line values are echoed freely**, since they are already on your
+  screen and in your shell history. The exception is anything that looks
+  like private key material: an nkey seed (even mistyped), PEM private-key
+  armour, or a JWK with private members. That is refused, without being
+  shown, with a reminder that it is now in your shell history.
+- **Values read from a file, an environment variable or stdin are never
+  echoed** if they could be secret. Errors about a malformed key or secret
+  give a position, not the offending bytes.
+- `--secret-env` and `--env` take a variable's name. A value that is not a
+  valid name might be the secret itself, so it is not shown.
+- A string in a token that looks like private key material gets a
+  `WARNING:` comment.
+- `jwks show` redacts private members (`"d": "<redacted: 32 bytes>"`) unless
+  `--show-private` is given.
+- HMAC keys have no thumbprint: it would be an unsalted hash of the secret.
+- URLs with a user name or password are refused.
+
+Text from tokens, files and servers can hold terminal control sequences.
+Messages, JSONC comments and JSON strings show control characters, C1
+controls and bidirectional formatting characters as escapes. In JSON
+strings that is a `\uXXXX` escape, so the value is unchanged.
+
 ## Commands
 
 | Command | |
@@ -106,7 +130,8 @@ These display options apply to `decode` and `verify`:
 
 - `-H` hides the header.
 - `--envelope` prints one `{"header":…,"payload":…}` object.
-- `--raw` prints the exact decoded bytes.
+- `--raw` prints the exact decoded bytes. On a terminal, control characters
+  are shown as escapes.
 - `--tz local|Zone` shows times in another zone.
 - `--time-field /json/pointer` marks more fields as timestamps.
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"regexp"
 	"strings"
 
@@ -32,9 +33,9 @@ type tokenSource struct {
 func (o *inputOpts) gather(env *Env, args []string) []tokenSource {
 	var out []tokenSource
 	if o.envVar != "" {
-		v := env.Getenv(o.envVar)
-		if v == "" {
-			out = append(out, tokenSource{label: "$" + o.envVar, err: fmt.Errorf("environment variable %s is empty or unset", o.envVar)})
+		v, err := getenvNamed(env, "--env", o.envVar)
+		if err != nil {
+			out = append(out, tokenSource{label: "--env", err: err})
 		} else {
 			out = append(out, splitContent("$"+o.envVar, []byte(v), o.creds)...)
 		}
@@ -45,12 +46,16 @@ func (o *inputOpts) gather(env *Env, args []string) []tokenSource {
 	for _, a := range args {
 		switch {
 		case o.urls:
+			label := a
+			if u, err := url.Parse(a); err == nil && u.User != nil {
+				label = "URL (user name or password not shown)"
+			}
 			body, err := fetch(env, a, o.insecureHTTP, o.verbose)
 			if err != nil {
-				out = append(out, tokenSource{label: a, err: err})
+				out = append(out, tokenSource{label: label, err: err})
 				continue
 			}
-			out = append(out, splitContent(a, body, o.creds)...)
+			out = append(out, splitContent(label, body, o.creds)...)
 		case a == "-":
 			b, err := io.ReadAll(io.LimitReader(env.Stdin, 64<<20))
 			if err != nil {
@@ -63,12 +68,14 @@ func (o *inputOpts) gather(env *Env, args []string) []tokenSource {
 			if o.files || o.creds {
 				path = a
 			}
-			b, err := env.ReadFile(path)
+			b, err := readNamed(env, path)
 			if err != nil {
-				out = append(out, tokenSource{label: path, err: err})
+				out = append(out, tokenSource{label: "file", err: err})
 				continue
 			}
 			out = append(out, splitContent(path, b, o.creds)...)
+		case keyLike(a):
+			out = append(out, tokenSource{label: "argument", err: errKeyLikeArg})
 		default:
 			out = append(out, tokenSource{label: "argument", token: jws.Clean(a)})
 		}

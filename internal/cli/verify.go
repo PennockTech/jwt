@@ -476,11 +476,11 @@ func diagnose(t *jws.Token, keys []*jwk.Key, pol jws.Policy, kind jws.ErrKind) [
 func resolveIssuerKeys(env *Env, pubs, seedFiles []string) ([]nats.IssuerKey, error) {
 	var out []nats.IssuerKey
 	for _, v := range pubs {
+		if keyLike(v) {
+			return nil, fmt.Errorf("--issuer-nkey: %w; for a seed, use --issuer-nkey-seed FILE", errKeyLikeArg)
+		}
 		if info, err := nkeys.Inspect(v); err == nil {
 			switch info.Kind {
-			case nkeys.KindSeed, nkeys.KindPrivate:
-				// Never echo private material, even abbreviated.
-				return nil, fmt.Errorf("--issuer-nkey: that is a %s (private key material, now visible in your shell history and ps(1)), not a public key; put a seed in a file for --issuer-nkey-seed", info.Kind)
 			case nkeys.KindID:
 				return nil, fmt.Errorf("--issuer-nkey: %s is a hash ID; the full public key is needed", nats.Abbrev(v))
 			}
@@ -488,9 +488,9 @@ func resolveIssuerKeys(env *Env, pubs, seedFiles []string) ([]nats.IssuerKey, er
 			out = append(out, nats.IssuerKey{Key: k, Source: "--issuer-nkey " + nats.Abbrev(k)})
 			continue
 		}
-		data, err := env.ReadFile(v)
+		data, err := readNamed(env, v)
 		if err != nil {
-			return nil, fmt.Errorf("--issuer-nkey %s: not an nkey, and not readable as a file: %w", nats.Abbrev(v), err)
+			return nil, fmt.Errorf("--issuer-nkey: not an nkey, and not readable as a file: %w", err)
 		}
 		n, seeds := 0, 0
 		for w := range strings.FieldsSeq(string(data)) {
@@ -513,12 +513,9 @@ func resolveIssuerKeys(env *Env, pubs, seedFiles []string) ([]nats.IssuerKey, er
 		}
 	}
 	for _, v := range seedFiles {
-		if looksLikeSeed(v) {
-			return nil, errors.New("--issuer-nkey-seed takes a FILE; that is private key material, now visible in your shell history and ps(1)")
-		}
-		data, err := env.ReadFile(v)
+		data, err := readNamed(env, v)
 		if err != nil {
-			return nil, fmt.Errorf("--issuer-nkey-seed: %w", err)
+			return nil, fmt.Errorf("--issuer-nkey-seed %w", err)
 		}
 		n := 0
 		for _, w := range bytes.Fields(data) {
@@ -541,10 +538,4 @@ func resolveIssuerKeys(env *Env, pubs, seedFiles []string) ([]nats.IssuerKey, er
 		}
 	}
 	return out, nil
-}
-
-// looksLikeSeed reports whether s is itself an nkey seed or private key.
-func looksLikeSeed(s string) bool {
-	info, err := nkeys.Inspect(strings.TrimSpace(s))
-	return err == nil && (info.Kind == nkeys.KindSeed || info.Kind == nkeys.KindPrivate)
 }

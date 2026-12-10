@@ -35,7 +35,7 @@ func runBase64(env *Env, args []string) int {
 	if len(pos) == 0 || pos[0] == "-" {
 		in, err = io.ReadAll(env.Stdin)
 	} else {
-		in, err = env.ReadFile(pos[0])
+		in, err = readNamed(env, pos[0])
 	}
 	if err != nil {
 		warnf(env, "%v", err)

@@ -124,15 +124,15 @@ func readNKeys(env *Env, cmd string, pos []string) ([]nkeyItem, error) {
 			return nil, err
 		}
 		data = b
-	case looksLikeSeed(pos[0]):
-		return nil, fmt.Errorf("nkey %s: that is private key material, now visible in your shell history and ps(1); give a FILE or - instead", cmd)
+	case keyLike(pos[0]):
+		return nil, fmt.Errorf("nkey %s: %w", cmd, errKeyLikeArg)
 	default:
 		if _, err := nkeys.Inspect(strings.TrimSpace(pos[0])); err == nil {
 			data = []byte(pos[0])
 			src = "argument"
 			break
 		}
-		b, err := env.ReadFile(pos[0])
+		b, err := readNamed(env, pos[0])
 		if err != nil {
 			return nil, fmt.Errorf("nkey %s: not an nkey, and not readable as a file: %w", cmd, err)
 		}
@@ -452,7 +452,7 @@ func runNKeyImport(env *Env, args []string) int {
 	}
 	keys, src, err := readKeyInput(env, pos)
 	if err != nil {
-		warnf(env, "nkey import: %s: %v", src, err)
+		warnf(env, "nkey import: %v", err)
 		return ExitKey
 	}
 	var buf []byte

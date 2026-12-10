@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,6 +14,8 @@ import (
 	"go.pennock.tech/jwt/internal/jsonc"
 	"go.pennock.tech/jwt/jose/jws"
 	"go.pennock.tech/jwt/nats"
+
+	"go.pennock.tech/jwt/internal/safetext"
 )
 
 // displayOpts are the output options shared by decode and verify.
@@ -37,7 +40,7 @@ func (d *displayOpts) register(fs *optSet) {
 	fs.alias('c', "jsonc")
 	fs.alias('H', "no-header")
 	fs.BoolVar(&d.envelope, "envelope", false, `one JSON object {"header":…,"payload":…} instead of two documents`)
-	fs.BoolVar(&d.raw, "raw", false, "print the decoded header and payload bytes exactly, unformatted")
+	fs.BoolVar(&d.raw, "raw", false, "print the decoded header and payload bytes exactly, unformatted (on a terminal, control characters are escaped)")
 	fs.StringVar(&d.tz, "tz", "UTC", `time zone for time comments: "UTC", "local", or an IANA zone name`)
 	fs.Var(&d.timeFields, "time-field", "additional NumericDate field, as a JSON Pointer; '*' matches any member (repeatable)")
 	fs.BoolVar(&d.natsTimes, "nats", false, "NATS JWT: annotate NATS time fields and nkeys (automatic when the payload has a \"nats\" object)")
@@ -133,11 +136,19 @@ func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 		}
 	}
 	if d.raw {
+		// Exact bytes, except that a terminal is not sent control
+		// characters from the token.
+		raw := func(b []byte) []byte {
+			if env.StdoutIsTTY {
+				return []byte(safetext.Text(string(b)) + "\n")
+			}
+			return append(append([]byte(nil), b...), '\n')
+		}
 		if !d.noHeader {
-			w.Write(append(append([]byte(nil), t.HeaderBytes...), '\n'))
+			w.Write(raw(t.HeaderBytes))
 		}
 		if !t.JWE {
-			w.Write(append(append([]byte(nil), t.PayloadBytes...), '\n'))
+			w.Write(raw(t.PayloadBytes))
 		}
 		return nil
 	}
@@ -158,7 +169,7 @@ func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 	v.header.EmbeddedJWK = t.Header.JWK
 	v.header.X5C = t.Header.X5C
 	v.header.JWE = t.JWE
-	headerAnn := v.withExtra(describe.Header(describe.DefaultHeaderTimes, v.clock, v.header), "/header")
+	headerAnn := v.withExtra(withSecretWarning(describe.Header(describe.DefaultHeaderTimes, v.clock, v.header)), "/header")
 	baseClaims := describe.Claims(payloadTimes, v.clock)
 	if isNATS {
 		times := baseClaims
@@ -166,6 +177,7 @@ func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 			return append(times(path, raw), nats.Annotate(path, raw)...)
 		}
 	}
+	baseClaims = withSecretWarning(baseClaims)
 	claimsAnn := v.withExtra(baseClaims, "/payload")
 
 	headerDoc, headerNote := t.HeaderBytes, ""
@@ -275,6 +287,28 @@ func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 		}
 	}
 	return nil
+}
+
+// withSecretWarning adds a warning to any string that looks like private
+// key material, unless a has already warned about the value.
+func withSecretWarning(a jsonc.Annotator) jsonc.Annotator {
+	return func(path jsonc.Path, raw jsontext.Value) []string {
+		out := a(path, raw)
+		if slices.ContainsFunc(out, isWarning) || raw == nil || raw.Kind() != '"' {
+			return out
+		}
+		var s string
+		if json.Unmarshal(raw, &s) != nil {
+			return out
+		}
+		switch {
+		case nats.LooksLikeSeed(s):
+			out = append(out, "WARNING: this looks like an nkey seed or private key: private key material in a token")
+		case strings.Contains(s, "PRIVATE KEY-----"):
+			out = append(out, "WARNING: PEM PRIVATE KEY in a token")
+		}
+		return out
+	}
 }
 
 func prefixNotes(ns []jsonc.Note, seg string) []jsonc.Note {

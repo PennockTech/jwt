@@ -283,7 +283,7 @@ func runSign(env *Env, args []string) int {
 		}
 		payload, err = io.ReadAll(io.LimitReader(env.Stdin, 64<<20))
 	default:
-		payload, err = env.ReadFile(pos[0])
+		payload, err = readNamed(env, pos[0])
 	}
 	if err != nil {
 		warnf(env, "sign: payload: %v", err)
@@ -398,8 +398,8 @@ func runSign(env *Env, args []string) int {
 		kid = ""
 	} else if kid == "" {
 		kid = key.KID
-		if kid == "" && key.KTY != "oct" {
-			kid, _ = jwk.ThumbprintOf(key.Key)
+		if kid == "" {
+			kid, _ = jwk.ThumbprintOf(key.Key) // none for HMAC keys
 		}
 	}
 	if noTyp {
@@ -407,8 +407,8 @@ func runSign(env *Env, args []string) int {
 	}
 	var extra []byte
 	if headerFile != "" {
-		if extra, err = env.ReadFile(headerFile); err != nil {
-			warnf(env, "sign: %v", err)
+		if extra, err = readNamed(env, headerFile); err != nil {
+			warnf(env, "sign: --header-file %v", err)
 			return ExitParse
 		}
 	}

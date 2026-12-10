@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/mldsa"
 	"crypto/rsa"
+	"errors"
 	"fmt"
 
 	"github.com/cloudflare/circl/sign/ed448"
@@ -14,7 +15,27 @@ import (
 
 // HMACKey is a shared secret for the HS* algorithms.  It is a distinct type
 // so that raw bytes can never be mistaken for, or confused with, a public key.
+//
+// It cannot be printed or serialized by accident: fmt shows only its
+// length, and JSON and text marshalling fail.  Code that needs the bytes
+// converts it to []byte explicitly.
 type HMACKey []byte
+
+// Format shows the secret's length, never its bytes, for every verb.
+func (k HMACKey) Format(f fmt.State, _ rune) {
+	fmt.Fprintf(f, "alg.HMACKey(<redacted: %d bytes>)", len(k))
+}
+
+// String is Format's text, for callers that do not use fmt.
+func (k HMACKey) String() string { return fmt.Sprintf("%v", k) }
+
+var errMarshalSecret = errors.New("refusing to serialize an HMAC secret")
+
+// MarshalJSON refuses: a secret must not be serialized by accident.
+func (k HMACKey) MarshalJSON() ([]byte, error) { return nil, errMarshalSecret }
+
+// MarshalText refuses: a secret must not be serialized by accident.
+func (k HMACKey) MarshalText() ([]byte, error) { return nil, errMarshalSecret }
 
 // PublicOf returns the public half of a private key, or the key unchanged if
 // it is already public (or symmetric).

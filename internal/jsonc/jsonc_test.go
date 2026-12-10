@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -115,5 +116,36 @@ func TestDuplicatesAndBadUTF8(t *testing.T) {
 func TestPointer(t *testing.T) {
 	if got := (Path{"a/b", "c~d", "0"}).Pointer(); got != "/a~1b/c~0d/0" {
 		t.Errorf("Pointer = %q", got)
+	}
+}
+
+func TestUnsafeCharacters(t *testing.T) {
+	// C1 CSI, RLO and an ESC (escaped by JSON already) in a name and value.
+	doc := []byte("{\"a\u202eb\": \"x\u009b31m\\u001b\", \"n\": 1}")
+	var out bytes.Buffer
+	p := &Printer{Comments: true, Annotate: func(path Path, _ jsontext.Value) []string {
+		if len(path) == 1 && path[0] == "n" {
+			return []string{"esc \x1b[2J and   sep"}
+		}
+		return nil
+	}}
+	if err := p.Print(&out, doc); err != nil {
+		t.Fatal(err)
+	}
+	want := "{\n  \"a\\u202eb\": \"x\\u009b31m\\u001b\",\n  \"n\": 1  // esc \\x1b[2J and \\u2028 sep\n}\n"
+	if out.String() != want {
+		t.Errorf("got %q\nwant %q", out.String(), want)
+	}
+	var a, b any
+	if err := json.Unmarshal(doc, &a); err != nil {
+		t.Fatal(err)
+	}
+	p.Comments = false
+	out.Reset()
+	if err := p.Print(&out, doc); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(out.Bytes(), &b); err != nil || !reflect.DeepEqual(a, b) {
+		t.Errorf("value changed: %v vs %v (%v)", a, b, err)
 	}
 }

@@ -113,9 +113,9 @@ func (k *keyring) setup(ko *keyOpts, ro *remoteOpts) (issuer string, status []st
 	}
 	for _, j := range ro.jwks {
 		if !isURL(j) {
-			data, err := k.env.ReadFile(j)
+			data, err := readNamed(k.env, j)
 			if err != nil {
-				return "", nil, err
+				return "", nil, fmt.Errorf("--jwks %w", err)
 			}
 			set, err := jwk.ParseSet(data)
 			if err != nil {

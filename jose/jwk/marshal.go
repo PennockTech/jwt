@@ -6,6 +6,7 @@ import (
 	"crypto/mldsa"
 	"crypto/rsa"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"math/big"
 
@@ -86,16 +87,22 @@ func slhName(id slhdsa.ID) string {
 	return id.String()
 }
 
+// ErrSecretThumbprint refuses the thumbprint of an HMAC key: it would be
+// an unsalted hash of the secret, against which guesses can be tested.
+var ErrSecretThumbprint = errors.New("an HMAC (oct) key has no thumbprint here: it would be a hash of the secret")
+
 // Members returns the RFC 7638 required members for key (public part).
+// HMAC keys are refused with ErrSecretThumbprint.
 func Members(key any) (map[string]string, error) {
+	if _, ok := key.(alg.HMACKey); ok {
+		return nil, ErrSecretThumbprint
+	}
 	o, err := publicOut(key)
 	if err != nil {
 		return nil, err
 	}
 	m := map[string]string{"kty": o.KTY}
 	switch o.KTY {
-	case "oct":
-		m["k"] = o.K
 	case "RSA":
 		m["e"], m["n"] = o.E, o.N
 	case "EC":

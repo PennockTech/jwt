@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"go.pennock.tech/jwt/internal/safetext"
 )
 
 // Path identifies a value: the sequence of object member names and array
@@ -49,6 +51,9 @@ type Printer struct {
 	Indent   string // per level; default two spaces
 	Comments bool   // emit comments (JSONC); false gives plain JSON
 	Annotate Annotator
+	// Replace, if set, may substitute a scalar value before it is printed
+	// (to redact it, say).  It returns raw to keep the value.
+	Replace func(path Path, raw jsontext.Value) jsontext.Value
 	// Notes accumulates every comment generated, whether or not it was
 	// printed, so callers can route warnings elsewhere in plain-JSON mode.
 	Notes []Note
@@ -125,7 +130,7 @@ func (p *Printer) print(out *bytes.Buffer, doc []byte, leading []string) error {
 		out.WriteString(lvl())
 		if f.isObj {
 			k, _ := jsontext.AppendQuote(nil, f.nextKey)
-			out.Write(k)
+			out.Write(safetext.JSONString(k))
 			out.WriteString(": ")
 		} else {
 			path = append(path, strconv.Itoa(f.count))
@@ -204,13 +209,21 @@ func (p *Printer) print(out *bytes.Buffer, doc []byte, leading []string) error {
 			if err != nil {
 				return err
 			}
+			if p.Replace != nil {
+				raw = p.Replace(append(Path(nil), path...), raw)
+				kind = raw.Kind()
+			}
 			if kind == '"' && !utf8.Valid(raw) {
 				raw = jsontext.Value(bytes.ToValidUTF8(raw, []byte("\uFFFD")))
 				msg := "WARNING: INVALID UTF-8 in string; shown with U+FFFD replacements"
 				pending = append(pending, msg)
 				p.note(path, msg)
 			}
-			out.Write(raw)
+			if kind == '"' {
+				out.Write(safetext.JSONString(raw))
+			} else {
+				out.Write(raw)
+			}
 			endValue(raw)
 		}
 	}
@@ -229,13 +242,14 @@ func (p *Printer) writeComments(out *bytes.Buffer, cs []string, indent string) {
 	}
 }
 
-// clean makes s safe inside a line comment: no control characters, so no
-// line terminators can end the comment early.
+// clean makes s safe inside a line comment: control characters, which
+// include the line terminators that would end the comment early, are
+// shown as escapes.
 func clean(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f || r == ' ' || r == ' ' || r == '\u0085' {
+	return safetext.Line(strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\r' || r == '\t' {
 			return ' '
 		}
 		return r
-	}, s)
+	}, s))
 }

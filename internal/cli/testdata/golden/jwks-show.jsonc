@@ -31,7 +31,7 @@
       "kty": "oct",  // 6-byte HMAC secret
         // WEAK: HMAC secret is 6 bytes; RFC 7518 §3.2 requires at least 32
       "kid": "dup",  // WARNING: DUPLICATE kid in this set
-      "k": "c2VjcmV0"  // WARNING: PRIVATE KEY MATERIAL in a key set
+      "k": "<redacted: 6 bytes>"  // WARNING: PRIVATE KEY MATERIAL in a key set (redacted; --show-private shows it)
     },
     {
       "kty": "QUANTUM",  // SKIPPED: unsupported JWK key type "QUANTUM"

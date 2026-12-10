@@ -11,6 +11,8 @@ import (
 	"github.com/cloudflare/circl/pki"
 	"github.com/cloudflare/circl/sign/slhdsa"
 	"github.com/decred/dcrd/dcrec/secp256k1/v4"
+
+	"go.pennock.tech/jwt/jose/alg"
 )
 
 // ParseKeyData loads every key in data, which may be a JWK, a JWK Set, one
@@ -47,6 +49,7 @@ func ParseKeyData(data []byte, source string) (keys []*Key, notes []string, err 
 				break
 			}
 			k, err := parsePEMBlock(block)
+			err = opaque(err)
 			if err != nil {
 				notes = append(notes, fmt.Sprintf("PEM %q block: %v", block.Type, err))
 				continue
@@ -62,7 +65,7 @@ func ParseKeyData(data []byte, source string) (keys []*Key, notes []string, err 
 	}
 	k, err := parseDER(trimmed)
 	if err != nil {
-		return nil, nil, fmt.Errorf("unrecognized key format (not JWK, JWKS, PEM, or DER): %w", err)
+		return nil, nil, fmt.Errorf("unrecognized key format (not JWK, JWKS, PEM, or DER): %w", opaque(err))
 	}
 	return []*Key{k}, nil, nil
 }
@@ -75,8 +78,12 @@ func errs(notes []string) []error {
 	return out
 }
 
-// FromGoKey wraps a Go key, computing its thumbprint.
+// FromGoKey wraps a Go key, computing its thumbprint (except for an HMAC
+// key, which has none).
 func FromGoKey(key any) (*Key, error) {
+	if h, ok := key.(alg.HMACKey); ok {
+		return &Key{Key: h, KTY: "oct"}, nil
+	}
 	k := &Key{Key: key}
 	m, err := Members(key)
 	if err != nil {

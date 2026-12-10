@@ -334,7 +334,7 @@ func TestNATSIssuerSeed(t *testing.T) {
 
 	// A seed as the value itself is refused, unechoed.
 	r = runCLI(t, "", false, nil, "verify", "-q", "--issuer-nkey-seed", string(aseed), tok)
-	if r.code != ExitUsage || !strings.Contains(r.stderr, "takes a FILE") {
+	if r.code != ExitUsage || !strings.Contains(r.stderr, "(value not shown): that looks like private key material") {
 		t.Errorf("seed in argv: got %d\n%s", r.code, r.stderr)
 	}
 	noSeed(t, r, aseed)

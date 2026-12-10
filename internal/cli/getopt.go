@@ -7,6 +7,8 @@ import (
 	"io"
 	"strings"
 	"unicode/utf8"
+
+	"go.pennock.tech/jwt/internal/safetext"
 )
 
 // optSet parses command lines with getopt(3)-style syntax over flags defined
@@ -72,6 +74,11 @@ func (s *optSet) parse(args []string) ([]string, error) {
 		switch {
 		case a == "--":
 			return append(operands, args[i+1:]...), nil
+
+		case keyLike(a):
+			// PEM armour starts with dashes, but is no option: leave it
+			// to the command, which refuses it without echoing it.
+			operands = append(operands, a)
 
 		case strings.HasPrefix(a, "--"):
 			name, val, hasVal := strings.Cut(a[2:], "=")
@@ -144,7 +151,7 @@ func (s *optSet) parse(args []string) ([]string, error) {
 
 func (s *optSet) fail(format string, args ...any) error {
 	err := fmt.Errorf(format, args...)
-	fmt.Fprintf(s.stderr, "jwt %s: %v\nRun 'jwt %s --help' for usage.\n", s.cmd, err, s.cmd)
+	fmt.Fprintf(s.stderr, "jwt %s: %s\nRun 'jwt %s --help' for usage.\n", s.cmd, safetext.Line(err.Error()), s.cmd)
 	return err
 }
 
