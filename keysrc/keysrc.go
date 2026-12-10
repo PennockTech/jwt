@@ -58,10 +58,10 @@ func (f *Fetcher) now() time.Time {
 	return time.Now()
 }
 
-// CheckURL refuses anything but https (and http when allowed), and any URL
+// checkURL refuses anything but https (and http when allowed), and any URL
 // with a user name or password: those would be echoed in messages and
 // stored in the cache.
-func (f *Fetcher) CheckURL(u string) error {
+func (f *Fetcher) checkURL(u string) error {
 	p, err := url.Parse(u)
 	if err != nil {
 		return errors.New("not a valid URL")
@@ -90,7 +90,7 @@ func (f *Fetcher) client() *http.Client {
 		if len(via) >= 5 {
 			return errors.New("too many redirects")
 		}
-		return f.CheckURL(req.URL.String())
+		return f.checkURL(req.URL.String())
 	}
 	return &c
 }
@@ -227,7 +227,7 @@ func freshness(h http.Header) (time.Duration, bool) {
 // Get fetches u, using the cache when it is fresh.  refresh forces a
 // request to the origin (conditional, when the cache has validators).
 func (f *Fetcher) Get(ctx context.Context, u string, refresh bool) (*Doc, error) {
-	if err := f.CheckURL(u); err != nil {
+	if err := f.checkURL(u); err != nil {
 		return nil, err
 	}
 	m, cached := f.readCache(u)
@@ -326,10 +326,10 @@ type Metadata struct {
 	URL string `json:"-"`
 }
 
-// MetadataURLs returns the discovery URLs for an issuer, in the order to
+// metadataURLs returns the discovery URLs for an issuer, in the order to
 // try: OpenID Connect Discovery §4, then RFC 8414 §3.1 (which inserts the
 // well-known segment between host and path).
-func MetadataURLs(issuer string) ([]string, error) {
+func metadataURLs(issuer string) ([]string, error) {
 	p, err := url.Parse(issuer)
 	if err != nil {
 		return nil, err
@@ -350,10 +350,10 @@ func MetadataURLs(issuer string) ([]string, error) {
 // requested issuer exactly (OIDC Discovery §4.3, RFC 8414 §3.3), or an
 // attacker controlling one could vouch for another.
 func (f *Fetcher) Discover(ctx context.Context, issuer string, refresh bool) (*Metadata, error) {
-	if err := f.CheckURL(issuer); err != nil {
+	if err := f.checkURL(issuer); err != nil {
 		return nil, fmt.Errorf("issuer: %w", err)
 	}
-	urls, err := MetadataURLs(issuer)
+	urls, err := metadataURLs(issuer)
 	if err != nil {
 		return nil, err
 	}
@@ -376,7 +376,7 @@ func (f *Fetcher) Discover(ctx context.Context, issuer string, refresh bool) (*M
 		if m.JWKSURI == "" {
 			return nil, fmt.Errorf("%s: metadata has no jwks_uri", u)
 		}
-		if err := f.CheckURL(m.JWKSURI); err != nil {
+		if err := f.checkURL(m.JWKSURI); err != nil {
 			return nil, fmt.Errorf("%s: jwks_uri: %w", u, err)
 		}
 		return &m, nil

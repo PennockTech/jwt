@@ -86,9 +86,9 @@ var understoodCrit = []string{"b64"}
 // Registered header names which RFC 7515 §4.1.11 forbids in crit.
 var registeredHeaders = []string{"alg", "jku", "jwk", "kid", "x5u", "x5c", "x5t", "x5t#S256", "typ", "cty", "crit", "enc", "zip"}
 
-// CheckHeader applies the crit / b64 rules, returning warnings for things
-// tolerated by policy.  It is shared by Verify and by the decode display.
-func CheckHeader(t *Token, p Policy) (warnings []string, err *Error) {
+// checkHeader applies the crit / b64 rules, returning warnings for things
+// tolerated by policy.
+func checkHeader(t *Token, p Policy) (warnings []string, err *Error) {
 	h := &t.Header
 	if h.Has("crit") {
 		if len(h.Crit) == 0 {
@@ -119,8 +119,8 @@ func Verify(t *Token, keys []*jwk.Key, p Policy) (*Result, error) {
 	if t.JWE {
 		return nil, fail(KindUnsupported, "token is a JWE (encrypted); decryption is not supported")
 	}
-	for _, pr := range t.Problems {
-		return nil, fail(KindParse, "%s", pr)
+	if len(t.Problems) > 0 {
+		return nil, fail(KindParse, "%s", t.Problems[0])
 	}
 	a, ok := alg.Lookup(t.Header.Alg)
 	if !ok {
@@ -133,7 +133,7 @@ func Verify(t *Token, keys []*jwk.Key, p Policy) (*Result, error) {
 	if a.Status == alg.Draft && p.NoDraftAlgs {
 		return nil, fail(KindPolicy, "alg %q is only defined in %s (draft algorithms refused)", a.Name, a.Spec)
 	}
-	w, herr := CheckHeader(t, p)
+	w, herr := checkHeader(t, p)
 	if herr != nil {
 		return nil, herr
 	}
@@ -168,7 +168,7 @@ func Verify(t *Token, keys []*jwk.Key, p Policy) (*Result, error) {
 	var compatible []*jwk.Key
 	for _, k := range cands {
 		if why := usable(k, a); why != "" {
-			res.Rejected = append(res.Rejected, fmt.Sprintf("%s: %s", label(k), why))
+			res.Rejected = append(res.Rejected, fmt.Sprintf("%s: %s", k.Label(), why))
 			continue
 		}
 		compatible = append(compatible, k)
@@ -181,11 +181,11 @@ func Verify(t *Token, keys []*jwk.Key, p Policy) (*Result, error) {
 	for _, k := range compatible {
 		as := alg.Assess(a, k.Key)
 		if as.Weak && !p.AllowWeak {
-			weakSkipped = append(weakSkipped, fmt.Sprintf("%s: WEAK: %s", label(k), as.Reason))
+			weakSkipped = append(weakSkipped, fmt.Sprintf("%s: WEAK: %s", k.Label(), as.Reason))
 			continue
 		}
 		if err := a.Verify(k.Key, t.SigningInput, t.Signature, &p.Options); err != nil {
-			res.Rejected = append(res.Rejected, fmt.Sprintf("%s: %v", label(k), err))
+			res.Rejected = append(res.Rejected, fmt.Sprintf("%s: %v", k.Label(), err))
 			continue
 		}
 		res.Key, res.Strength = k, as
@@ -203,8 +203,6 @@ func Verify(t *Token, keys []*jwk.Key, p Policy) (*Result, error) {
 	res.Rejected = append(res.Rejected, weakSkipped...)
 	return nil, &Error{Kind: KindSignature, Err: fmt.Errorf("signature did not verify with any candidate key:\n  %s", strings.Join(res.Rejected, "\n  "))}
 }
-
-func label(k *jwk.Key) string { return k.Label() }
 
 // selectByKID returns keys whose kid matches, else keys with no kid.  With
 // no kid to match, every key is a candidate.

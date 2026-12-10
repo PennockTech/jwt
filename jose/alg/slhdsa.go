@@ -29,10 +29,10 @@ func SLHDSAID(name string) (slhdsa.ID, bool) {
 func init() {
 	families[FamSLHDSA] = family{
 		compatible: func(a *Algorithm, key any) error {
-			if k, ok := key.(*slhdsa.PublicKey); ok && k.ID == slhdsaIDs[a.paramSet] {
+			if k, ok := key.(*slhdsa.PublicKey); ok && k.ID == slhdsaIDs[a.Name] {
 				return nil
 			}
-			return mismatch(a, key, "an "+a.paramSet+" key")
+			return mismatch(a, key, "an "+a.Name+" key")
 		},
 		verify: func(_ *Algorithm, key any, input, sig []byte, _ *Options) error {
 			if !slhdsa.Verify(key.(*slhdsa.PublicKey), slhdsa.NewMessage(input), sig, nil) {
@@ -52,7 +52,7 @@ func init() {
 		},
 	}
 	for _, n := range []string{"SLH-DSA-SHA2-128s", "SLH-DSA-SHAKE-128s"} {
-		register(&Algorithm{Name: n, Family: FamSLHDSA, paramSet: n, Status: Draft, Spec: SLHDSADraft,
+		register(&Algorithm{Name: n, Family: FamSLHDSA, Status: Draft, Spec: SLHDSADraft,
 			Note: "DRAFT: " + SLHDSADraft + ", not yet an RFC"})
 	}
 }

@@ -85,13 +85,13 @@ func FromGoKey(key any) (*Key, error) {
 		return &Key{Key: h, KTY: "oct"}, nil
 	}
 	k := &Key{Key: key}
-	m, err := Members(key)
+	m, err := members(key)
 	if err != nil {
 		return nil, err
 	}
 	k.KTY = m["kty"]
 	k.Alg = m["alg"] // only AKP sets this
-	k.Thumbprint = Thumbprint(m)
+	k.Thumbprint = thumbprint(m)
 	return k, nil
 }
 

@@ -38,20 +38,8 @@ type Header struct {
 // Has reports whether the header has member name.
 func (h *Header) Has(name string) bool { return h.present[name] }
 
-// ProblemKind classifies a deviation found while parsing.
-type ProblemKind int
-
-const (
-	ProblemEncoding  ProblemKind = iota // non-canonical base64url
-	ProblemStructure                    // wrong segment count, empty segments, etc
-	ProblemHeader                       // header JSON invalid or missing alg
-	ProblemDuplicate                    // duplicate JSON member names
-	ProblemUTF8                         // invalid UTF-8 in JSON
-)
-
 // Problem is one deviation from RFC 7515 found by Parse.
 type Problem struct {
-	Kind    ProblemKind
 	Segment string // "header", "payload", "signature", "token"
 	Msg     string
 }
@@ -127,32 +115,32 @@ func Parse(raw string) (*Token, error) {
 	return t, nil
 }
 
-func (t *Token) problem(k ProblemKind, seg, format string, args ...any) {
-	t.Problems = append(t.Problems, Problem{Kind: k, Segment: seg, Msg: fmt.Sprintf(format, args...)})
+func (t *Token) problem(seg, format string, args ...any) {
+	t.Problems = append(t.Problems, Problem{Segment: seg, Msg: fmt.Sprintf(format, args...)})
 }
 
 func (t *Token) decode(seg, s string) ([]byte, error) {
 	out, probs, err := b64.DecodeLenient(s)
 	for _, p := range probs {
-		t.problem(ProblemEncoding, seg, "%v", p)
+		t.problem(seg, "%v", p)
 	}
 	return out, err
 }
 
 func (t *Token) parseHeader() {
 	if len(t.HeaderBytes) == 0 {
-		t.problem(ProblemHeader, "header", "empty")
+		t.problem("header", "empty")
 		return
 	}
 	err := json.Unmarshal(t.HeaderBytes, &t.Header)
 	if err != nil {
 		switch {
 		case errors.Is(err, jsontext.ErrDuplicateName):
-			t.problem(ProblemDuplicate, "header", "%v", err)
+			t.problem("header", "%v", err)
 		case !utf8.Valid(t.HeaderBytes):
-			t.problem(ProblemUTF8, "header", "%v", err)
+			t.problem("header", "%v", err)
 		default:
-			t.problem(ProblemHeader, "header", "%v", err)
+			t.problem("header", "%v", err)
 		}
 		// Retry permissively to recover what we can for display.
 		t.Header = Header{}
@@ -166,7 +154,7 @@ func (t *Token) parseHeader() {
 		}
 	}
 	if !t.Header.present["alg"] {
-		t.problem(ProblemHeader, "header", `missing required "alg"`)
+		t.problem("header", `missing required "alg"`)
 	}
 }
 

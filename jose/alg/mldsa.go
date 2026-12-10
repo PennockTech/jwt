@@ -22,10 +22,10 @@ func MLDSAParameters(name string) (mldsa.Parameters, bool) {
 func init() {
 	families[FamMLDSA] = family{
 		compatible: func(a *Algorithm, key any) error {
-			if k, ok := key.(*mldsa.PublicKey); ok && k.Parameters() == mldsaParams[a.paramSet] {
+			if k, ok := key.(*mldsa.PublicKey); ok && k.Parameters() == mldsaParams[a.Name] {
 				return nil
 			}
-			return mismatch(a, key, "an "+a.paramSet+" key")
+			return mismatch(a, key, "an "+a.Name+" key")
 		},
 		verify: func(_ *Algorithm, key any, input, sig []byte, o *Options) error {
 			if mldsa.Verify(key.(*mldsa.PublicKey), input, sig, &mldsa.Options{Context: o.MLDSAContext}) != nil {
@@ -43,6 +43,6 @@ func init() {
 		},
 	}
 	for _, n := range []string{"ML-DSA-44", "ML-DSA-65", "ML-DSA-87"} {
-		register(&Algorithm{Name: n, Family: FamMLDSA, paramSet: n, Spec: "RFC 9964"})
+		register(&Algorithm{Name: n, Family: FamMLDSA, Spec: "RFC 9964"})
 	}
 }

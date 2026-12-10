@@ -213,7 +213,7 @@ func (r *raw) toKey() (*Key, error) {
 	members["kty"] = r.KTY
 	if r.KTY != "oct" {
 		// An oct thumbprint would be a hash of the secret.
-		k.Thumbprint = Thumbprint(members)
+		k.Thumbprint = thumbprint(members)
 	}
 	return k, nil
 }
@@ -436,10 +436,10 @@ func (r *raw) akpKey() (any, error) {
 	return nil, fmt.Errorf("%w: AKP with alg %q", ErrUnsupportedKeyType, r.Alg)
 }
 
-// Thumbprint computes the RFC 7638 SHA-256 thumbprint from the required
+// thumbprint computes the RFC 7638 SHA-256 thumbprint from the required
 // members (including "kty"): JSON with members in lexicographic order and no
 // whitespace.
-func Thumbprint(members map[string]string) string {
+func thumbprint(members map[string]string) string {
 	names := make([]string, 0, len(members))
 	for n := range members {
 		names = append(names, n)

@@ -91,9 +91,9 @@ func slhName(id slhdsa.ID) string {
 // an unsalted hash of the secret, against which guesses can be tested.
 var ErrSecretThumbprint = errors.New("an HMAC (oct) key has no thumbprint here: it would be a hash of the secret")
 
-// Members returns the RFC 7638 required members for key (public part).
+// members returns the RFC 7638 required members for key (public part).
 // HMAC keys are refused with ErrSecretThumbprint.
-func Members(key any) (map[string]string, error) {
+func members(key any) (map[string]string, error) {
 	if _, ok := key.(alg.HMACKey); ok {
 		return nil, ErrSecretThumbprint
 	}
@@ -117,11 +117,11 @@ func Members(key any) (map[string]string, error) {
 
 // ThumbprintOf computes the RFC 7638 thumbprint of key.
 func ThumbprintOf(key any) (string, error) {
-	m, err := Members(key)
+	m, err := members(key)
 	if err != nil {
 		return "", err
 	}
-	return Thumbprint(m), nil
+	return thumbprint(m), nil
 }
 
 // Marshal renders key as a JWK.  Private material is included only when

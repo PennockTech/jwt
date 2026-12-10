@@ -49,12 +49,12 @@ func TestMetadataURLs(t *testing.T) {
 		},
 	}
 	for in, want := range cases {
-		got, err := MetadataURLs(in)
+		got, err := metadataURLs(in)
 		if err != nil || strings.Join(got, " ") != strings.Join(want, " ") {
 			t.Errorf("%s: got %v %v, want %v", in, got, err, want)
 		}
 	}
-	if _, err := MetadataURLs("https://idp.example/?x=1"); err == nil {
+	if _, err := metadataURLs("https://idp.example/?x=1"); err == nil {
 		t.Error("query accepted")
 	}
 }
@@ -254,7 +254,7 @@ func TestCachePolicy(t *testing.T) {
 
 func TestCheckURLCredentials(t *testing.T) {
 	f := &Fetcher{}
-	err := f.CheckURL("https://alice:hunter2@example.com/jwks")
+	err := f.checkURL("https://alice:hunter2@example.com/jwks")
 	if err == nil || strings.Contains(err.Error(), "hunter2") || strings.Contains(err.Error(), "alice") {
 		t.Errorf("got %v", err)
 	}

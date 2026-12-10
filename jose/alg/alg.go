@@ -56,8 +56,6 @@ type Algorithm struct {
 	Curve string
 	// coordSize is the ECDSA field-element size in bytes (R and S are each this long).
 	coordSize int
-	// paramSet names the ML-DSA / SLH-DSA parameter set.
-	paramSet string
 
 	Status Status
 	Note   string // human context, eg why deprecated
@@ -71,6 +69,21 @@ type Algorithm struct {
 }
 
 func (a *Algorithm) String() string { return a.Name }
+
+// CanSign reports whether this tool will sign (or make keys) with a.
+func (a *Algorithm) CanSign() bool { return !a.NoSign && a.Family != FamNone }
+
+// StatusNote is the warning to give when a is used: "DEPRECATED: …" or
+// the draft note, or "" for a current algorithm.
+func (a *Algorithm) StatusNote() string {
+	switch a.Status {
+	case Deprecated:
+		return "DEPRECATED: " + a.Note
+	case Draft:
+		return a.Note
+	}
+	return ""
+}
 
 // Options carries per-operation choices that are not part of the algorithm.
 type Options struct {
