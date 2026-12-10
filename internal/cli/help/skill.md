@@ -24,12 +24,14 @@ it signs and verifies, as JSON.
   history: tell the user to replace the key.
 - **Prefer `@FILE`, `-` (stdin) or `--env VAR` to a token argument**, which
   other users can see with ps(1).
-- Do not print private keys or seeds back to the user. `jwk convert
-  --private`, `nkey export --private`, `keygen` and `nkey gen` emit private
-  material: use `--out FILE` (created 0600) instead of stdout.
+- Do not print private keys or seeds back to the user. `keygen`, `jwk
+  convert --private`, `nkey gen`, `nkey export --private`, `nkey import
+  --private` and `jwks --show-private` emit private material: use `--out
+  FILE` (created 0600) instead of stdout where there is one.
 - Do not pass `--allow-weak-crypto`, `--allow-none`, `--ignore-exp`,
-  `--ignore-unknown-crit` or `--insecure-http` unless the user asked for
-  exactly that.
+  `--ignore-unknown-crit`, `--insecure-http`, `--dangerous-embed-private`
+  or `--dangerous-public-key-secret` unless the user asked for exactly
+  that.
 
 ## Commands
 

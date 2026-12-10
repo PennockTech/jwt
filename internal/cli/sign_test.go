@@ -2,8 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"io/fs"
-	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -11,27 +9,6 @@ import (
 
 	"go.pennock.tech/jwt/internal/b64"
 )
-
-// runMem runs a command with files, an in-memory file system over the
-// real one, which WriteFile adds to but never overwrites.
-func runMem(t *testing.T, files map[string][]byte, stdin string, args ...string) result {
-	t.Helper()
-	te := newTestEnv(stdin)
-	te.ReadFile = func(p string) ([]byte, error) {
-		if b, ok := files[p]; ok {
-			return append([]byte(nil), b...), nil // a fresh copy, as os.ReadFile gives
-		}
-		return os.ReadFile(p)
-	}
-	te.WriteFile = func(p string, b []byte) error {
-		if _, ok := files[p]; ok {
-			return &fs.PathError{Op: "open", Path: p, Err: fs.ErrExist}
-		}
-		files[p] = append([]byte(nil), b...) // as a file would: callers may wipe b
-		return nil
-	}
-	return te.run(args...)
-}
 
 func TestSignReproducesRFCVectors(t *testing.T) {
 	for _, n := range []string{"44", "65", "87"} {
@@ -76,6 +53,7 @@ func TestSign(t *testing.T) {
 		"short":        []byte("short"),
 		"notjson.json": []byte(`[1,2]`),
 		"dup.json":     []byte(`{"a":1,"a":2}`),
+		"empty.jwks":   []byte(`{"keys":[]}`),
 	}
 	es256 := corpus + "rfc7515/a3-es256.priv.jwk"
 
@@ -133,7 +111,8 @@ func TestSign(t *testing.T) {
 		code int
 		msg  string
 	}{
-		{"no key", []string{"sign"}, `{}`, ExitUsage, "no keys"},
+		{"no key", []string{"sign"}, `{}`, ExitUsage, "no key: give --key, --secret-file or --secret-env\n"},
+		{"empty key set", []string{"sign", "-k", "empty.jwks"}, `{}`, ExitKey, "hold no keys"},
 		{"public key", []string{"sign", "-k", corpus + "rfc7515/a3-es256.pub.jwk"}, `{}`, ExitKey, "not a private key"},
 		{"not object", []string{"sign", "-k", es256, "notjson.json"}, "", ExitParse, "one JSON object"},
 		{"duplicate", []string{"sign", "-k", es256, "dup.json"}, "", ExitParse, "one JSON object"},

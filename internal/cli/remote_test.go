@@ -60,15 +60,6 @@ func runRemote(t *testing.T, p *idp, cache string, args ...string) result {
 	return te.run(args...)
 }
 
-func readFile(t *testing.T, p string) string {
-	t.Helper()
-	b, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.TrimSpace(string(b))
-}
-
 func TestVerifyRemote(t *testing.T) {
 	p := newIDP(t)
 	mldsa := readFile(t, corpus+"rfc9964/ML-DSA-44.pub.jwk")

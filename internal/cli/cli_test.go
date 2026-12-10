@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,6 +50,37 @@ func newTestEnv(stdin string) *testEnv {
 
 func (te *testEnv) run(args ...string) result {
 	return result{Main(args, &te.Env), te.out.String(), te.err.String()}
+}
+
+// runMem runs a command with files, an in-memory file system over the
+// real one, which WriteFile adds to but never overwrites.
+func runMem(t *testing.T, files map[string][]byte, stdin string, args ...string) result {
+	t.Helper()
+	te := newTestEnv(stdin)
+	te.ReadFile = func(p string) ([]byte, error) {
+		if b, ok := files[p]; ok {
+			return append([]byte(nil), b...), nil // a fresh copy, as os.ReadFile gives
+		}
+		return os.ReadFile(p)
+	}
+	te.WriteFile = func(p string, b []byte) error {
+		if _, ok := files[p]; ok {
+			return &fs.PathError{Op: "open", Path: p, Err: fs.ErrExist}
+		}
+		files[p] = append([]byte(nil), b...) // as a file would: callers may wipe b
+		return nil
+	}
+	return te.run(args...)
+}
+
+// readFile reads a test file, trimmed.
+func readFile(t *testing.T, p string) string {
+	t.Helper()
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(b))
 }
 
 func runCLI(t *testing.T, stdin string, tty bool, env map[string]string, args ...string) result {

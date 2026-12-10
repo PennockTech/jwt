@@ -170,6 +170,7 @@ strings that is a `\uXXXX` escape, so the value is unchanged.
 
 `jwt version --json` describes the build for tools that manage installs:
 
+- `name` (`jwt`) and `module` (`go.pennock.tech/jwt`);
 - `version` (a module version such as `v1.2.0`, or `(devel)`), and `vcs`
   (`revision`, `time`, `modified`) when the build recorded them;
 - `go`, `os` and `arch`;
@@ -178,7 +179,8 @@ strings that is a `\uXXXX` escape, so the value is unchanged.
   from the build;
 - `commands`, `help_topics`, `nkey_algorithms`, and `algorithms`, each with
   its `family`, `status` (`standard`, `deprecated`, `draft` or `private`)
-  and whether `sign` and `keygen` accept it (`sign`);
+  and whether `sign` accepts it (`sign`; `keygen` makes keys for those
+  that are `standard` or `draft`);
 - `exit_codes`, each with its `code` and `meaning`.
 
 `schema` is the format's version, now 1. New members can appear without a
@@ -443,8 +445,8 @@ jwt nkey import --role account --private account.jwk # back to a seed
 Roles are operator, account, user, server, cluster and curve. Signing keys
 are Ed25519 or ML-DSA-44/65/87; curve keys are X25519 or X-Wing+ML-DSA-44,
 and are not exported. A seed or private key is read only from a file or
-stdin, never from the command line. Only `gen` and `import --private` print
-one.
+stdin, never from the command line. Only `gen`, `export --private` and
+`import --private` print one.
 
 This proves who signed a token, not that the signer is trusted: the output
 says so. The identity binding and claims version rules of nats-io/jwt v2.9.0

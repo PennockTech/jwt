@@ -104,11 +104,14 @@ func runKeygen(env *Env, args []string) int {
 	if err != nil {
 		return usageExit(err)
 	}
-	if len(pos) > 0 || algName == "" {
+	if len(pos) > 0 {
+		return fs.failf(ExitUsage, "no operands expected (use --out FILE to write the key to a file)")
+	}
+	if algName == "" {
 		return fs.failf(ExitUsage, "--alg is required (one of: %s)", strings.Join(signingAlgNames(), " "))
 	}
 	a, ok := alg.Lookup(algName)
-	if !ok || !a.CanSign() {
+	if !ok || !canKeygen(a) {
 		return fs.failf(ExitUsage, "cannot make keys for %s (one of: %s)", shown(algName), strings.Join(signingAlgNames(), " "))
 	}
 	if a.Family == alg.FamHMAC && (format == "pem" || pubOut != "") {
@@ -152,10 +155,16 @@ func runKeygen(env *Env, args []string) int {
 	return ExitOK
 }
 
+// canKeygen reports whether keygen makes keys for a: a signing algorithm,
+// not deprecated (EdDSA does not say which curve) or private.
+func canKeygen(a *alg.Algorithm) bool {
+	return a.CanSign() && (a.Status == alg.Standard || a.Status == alg.Draft)
+}
+
 func signingAlgNames() []string {
 	var out []string
 	for _, a := range alg.All() {
-		if a.CanSign() && (a.Status == alg.Standard || a.Status == alg.Draft) {
+		if canKeygen(a) {
 			out = append(out, a.Name)
 		}
 	}

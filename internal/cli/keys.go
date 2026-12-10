@@ -39,7 +39,7 @@ func (k *keyOpts) any() bool {
 	return len(k.keyFiles) > 0 || k.secretFile != "" || k.secretEnv != ""
 }
 
-// errNoKeys means no key source was given: a usage error.
+// errNoKeys means verify was given no key source: a usage error.
 var errNoKeys = errors.New("no keys: give --key, --secret-file, --secret-env, --jwks or --issuer")
 
 // load reads every key source.  With publicOnly, only the public halves
@@ -105,7 +105,7 @@ func (k *keyOpts) load(env *Env, publicOnly bool) (keys []*jwk.Key, notes []stri
 		}
 	}
 	if len(keys) == 0 && len(notes) == 0 {
-		return nil, nil, errNoKeys
+		return nil, nil, errors.New("the key files given hold no keys")
 	}
 	return keys, notes, nil
 }

@@ -115,7 +115,8 @@ func exitFor(k jws.ErrKind) int {
 }
 
 func runVerify(env *Env, args []string) int {
-	fs := newFlags(env, "verify", "KEY-SOURCE [options] [TOKEN|-|@FILE ...]\n\nKey sources: --key, --secret-file, --secret-env, --jwks, --issuer, --issuer-from-token.")
+	fs := newFlags(env, "verify", "KEY-SOURCE [options] [TOKEN|-|@FILE ...]\n\nKey sources: --key, --secret-file, --secret-env, --jwks, --issuer, --issuer-from-token;\n"+
+		"for NATS, --issuer-nkey or --issuer-nkey-seed, or none (the token's iss, exit 8).")
 	var (
 		in    inputOpts
 		d     displayOpts
@@ -166,7 +167,7 @@ func runVerify(env *Env, args []string) int {
 		return fs.failf(ExitUsage, "%v", err)
 	}
 	if vr.issuerKeys, err = resolveIssuerKeys(env, natsIssuerKeys, natsIssuerSeeds); err != nil {
-		return fs.failf(ExitUsage, "%v", err)
+		return fs.failf(exitCode(err, ExitKey), "%v", err)
 	}
 	issuer, setupStatus, err := vr.ring.setup(&ko, &ro)
 	if err != nil {
@@ -454,7 +455,7 @@ func resolveIssuerKeys(env *Env, pubs, seedFiles []string) ([]nats.IssuerKey, er
 		if info, err := nkeys.Inspect(v); err == nil {
 			switch info.Kind {
 			case nkeys.KindID:
-				return nil, fmt.Errorf("--issuer-nkey: %s is a hash ID; the full public key is needed", nats.Abbrev(v))
+				return nil, usageError{fmt.Errorf("--issuer-nkey: %s is a hash ID; the full public key is needed", nats.Abbrev(v))}
 			}
 			k := strings.TrimSpace(v)
 			out = append(out, nats.IssuerKey{Key: k, Source: "--issuer-nkey " + nats.Abbrev(k)})
@@ -484,7 +485,7 @@ func resolveIssuerKeys(env *Env, pubs, seedFiles []string) ([]nats.IssuerKey, er
 		clear(data)
 		switch {
 		case n == 0 && seeds > 0:
-			return nil, fmt.Errorf("--issuer-nkey %s: no public nkeys in file, only a seed; use --issuer-nkey-seed %s", v, v)
+			return nil, usageError{fmt.Errorf("--issuer-nkey %s: no public nkeys in file, only a seed; use --issuer-nkey-seed %s", v, v)}
 		case n == 0:
 			return nil, fmt.Errorf("--issuer-nkey %s: no public nkeys in file", v)
 		}

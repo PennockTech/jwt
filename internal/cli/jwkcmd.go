@@ -149,7 +149,7 @@ func runJWKS(env *Env, args []string) int {
 		insecure, verbose, noCC bool
 		showPrivate             bool
 	)
-	d.register(fs)
+	d.registerFormat(fs)
 	fs.StringVar(&issuer, "issuer", "", "discover the key set of this OIDC/OAuth issuer `URL`")
 	fs.BoolVar(&insecure, "insecure-http", false, "allow http:// URLs")
 	fs.BoolVar(&verbose, "verbose", false, "report fetches on stderr")
@@ -305,7 +305,7 @@ func runJWKS(env *Env, args []string) int {
 	if !d.comments {
 		for _, n := range p.Notes {
 			if isWarning(n.Text) || strings.HasPrefix(n.Text, "SKIPPED") {
-				warnf(env, "%s: %s", n.Path.Pointer(), n.Text)
+				fs.warnf("%s: %s", n.Path.Pointer(), n.Text)
 			}
 		}
 	}

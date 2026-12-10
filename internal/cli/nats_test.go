@@ -361,7 +361,7 @@ func TestNATSIssuerSeed(t *testing.T) {
 	}
 	noSeed(t, r, useed)
 
-	if r := runCLI(t, "", false, nil, "verify", "-q", "--issuer-nkey-seed", write("empty", "nothing here\n"), tok); r.code != ExitUsage || !strings.Contains(r.stderr, "no nkey seed in file") {
+	if r := runCLI(t, "", false, nil, "verify", "-q", "--issuer-nkey-seed", write("empty", "nothing here\n"), tok); r.code != ExitKey || !strings.Contains(r.stderr, "no nkey seed in file") {
 		t.Errorf("no seed: got %d\n%s", r.code, r.stderr)
 	}
 

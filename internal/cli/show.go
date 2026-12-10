@@ -12,10 +12,9 @@ import (
 
 	"go.pennock.tech/jwt/internal/describe"
 	"go.pennock.tech/jwt/internal/jsonc"
+	"go.pennock.tech/jwt/internal/safetext"
 	"go.pennock.tech/jwt/jose/jws"
 	"go.pennock.tech/jwt/nats"
-
-	"go.pennock.tech/jwt/internal/safetext"
 )
 
 // displayOpts are the output options shared by decode and verify.
@@ -32,12 +31,18 @@ type displayOpts struct {
 	loc      *time.Location
 }
 
-func (d *displayOpts) register(fs *optSet) {
+// registerFormat registers only the choice of JSONC or JSON, for commands
+// that show JSON other than a token.
+func (d *displayOpts) registerFormat(fs *optSet) {
 	fs.BoolVar(&d.forceJSONC, "jsonc", false, "JSONC output with // comments (default when stdout is a terminal)")
 	fs.BoolVar(&d.forceJSON, "json", false, "plain JSON output; warnings go to stderr (default when stdout is not a terminal)")
+	fs.alias('c', "jsonc")
+}
+
+func (d *displayOpts) register(fs *optSet) {
+	d.registerFormat(fs)
 	fs.BoolVar(&d.noHeader, "no-header", false, "do not show the JOSE header")
 	fs.BoolVar(&d.noHeader, "payload-only", false, "show only the payload (same as --no-header)")
-	fs.alias('c', "jsonc")
 	fs.alias('H', "no-header")
 	fs.BoolVar(&d.envelope, "envelope", false, `one JSON object {"header":…,"payload":…} instead of two documents`)
 	fs.BoolVar(&d.raw, "raw", false, "print the decoded header and payload bytes exactly, unformatted (on a terminal, control characters are escaped)")
@@ -153,12 +158,10 @@ func payloadDoc(b []byte) ([]byte, string) {
 // show renders one parsed token.
 func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 	w := env.Stdout
-	if d.noHeader || d.raw || !d.comments {
-		// Plain JSON routes the header's warning comments to stderr, but
-		// only when the header is shown.
-		if d.noHeader || d.raw {
-			v.status = append(v.status, v.headerStatus...)
-		}
+	// The header's warnings are comments in it; with no header shown,
+	// they go with the status lines.
+	if d.noHeader || d.raw {
+		v.status = append(v.status, v.headerStatus...)
 	}
 	if d.raw || !d.comments {
 		v.warn(env, v.status)
@@ -222,11 +225,11 @@ func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 	var notes []jsonc.Note
 	var out bytes.Buffer
 	if d.envelope {
-		env := []byte(`{"header":` + string(headerDoc))
+		doc := []byte(`{"header":` + string(headerDoc))
 		if !t.JWE {
-			env = append(env, `,"payload":`+string(pdoc)...)
+			doc = append(doc, `,"payload":`+string(pdoc)...)
 		}
-		env = append(env, '}')
+		doc = append(doc, '}')
 		if headerNote != "" {
 			leading = append(leading, headerNote)
 		}
@@ -248,7 +251,7 @@ func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 			}
 			return nil
 		}}
-		if err := p.Print(&out, env, leading...); err != nil {
+		if err := p.Print(&out, doc, leading...); err != nil {
 			return err
 		}
 		notes = p.Notes

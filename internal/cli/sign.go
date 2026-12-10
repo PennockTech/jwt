@@ -269,7 +269,7 @@ func runSign(env *Env, args []string) int {
 		return fs.failf(ExitUsage, "%v", err)
 	}
 	if !ko.any() {
-		return fs.failf(ExitUsage, "%v", errNoKeys)
+		return fs.failf(ExitUsage, "no key: give --key, --secret-file or --secret-env")
 	}
 	mldsaCtx, err := mo.context()
 	if err != nil {

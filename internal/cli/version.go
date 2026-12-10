@@ -49,7 +49,7 @@ type algInfo struct {
 	Name   string `json:"name"`
 	Family string `json:"family"`
 	Status string `json:"status"` // standard, deprecated, draft or private
-	Sign   bool   `json:"sign"`   // sign and keygen accept it
+	Sign   bool   `json:"sign"`   // sign accepts it
 }
 
 type exitCodeInfo struct {

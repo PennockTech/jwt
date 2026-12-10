@@ -185,9 +185,13 @@ func (s *optSet) fail(format string, args ...any) error {
 // failf reports an error from the command on stderr, prefixed with
 // "jwt: COMMAND: ", and returns code, so that a command can
 // "return fs.failf(ExitKey, ...)".  Messages carry text from tokens,
-// files and servers, so control characters are escaped.
+// files and servers, so control characters are escaped.  A usage error
+// ends as option errors do, with where to find the usage.
 func (s *optSet) failf(code int, format string, args ...any) int {
 	s.warnf(format, args...)
+	if code == ExitUsage {
+		fmt.Fprintf(s.stderr, "Run 'jwt help %s' for usage.\n", s.cmd)
+	}
 	return code
 }
 
