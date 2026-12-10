@@ -267,13 +267,15 @@ func TestDecodeInputs(t *testing.T) {
 			{"--no-such-flag", token},
 			{"--json", "--jsonc", token},
 			{"--tz", "Not/AZone", token},
+			{"-json", token},
+			{"--c", token},
 		} {
 			if r := runCLI(t, "", false, nil, args...); r.code != ExitUsage {
 				t.Errorf("%v: got %d, want %d", args, r.code, ExitUsage)
 			}
 		}
-		if r := runCLI(t, "", false, nil, "decode", "-h"); r.code != ExitOK || !strings.Contains(r.stderr, "Usage: jwt decode") {
-			t.Errorf("-h: got %d %q", r.code, r.stderr)
+		if r := runCLI(t, "", false, nil, "decode", "-h"); r.code != ExitOK || !strings.Contains(r.stdout, "Usage: jwt decode") {
+			t.Errorf("-h: got %d %q", r.code, r.stdout)
 		}
 	})
 }

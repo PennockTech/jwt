@@ -1,0 +1,199 @@
+package cli
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"strings"
+	"unicode/utf8"
+)
+
+// optSet parses command lines with getopt(3)-style syntax over flags defined
+// with the standard flag package:
+//
+//   - a flag with a one-character name is a short option, -x;
+//   - any longer name is a long option, and only --name reaches it;
+//   - short options stack: -qk FILE is -q -k FILE, and -kFILE is -k FILE;
+//   - a long option takes its value as --name=VALUE or --name VALUE; a boolean
+//     long option takes a value only as --name=true or --name=false;
+//   - "-" is an operand, and "--" ends the options;
+//   - -h and --help print the usage and stop.
+//
+// Options may follow operands, as with GNU getopt_long: jwt verify TOKEN -q
+// works.  Use "--" before an operand that starts with "-".
+type optSet struct {
+	*flag.FlagSet
+	cmd, synopsis string
+	stdout        io.Writer
+	stderr        io.Writer
+	shortFor      map[string]rune // long name -> its short alias
+	longFor       map[rune]string // short alias -> long name
+}
+
+// errHelp is returned by parse after -h or --help printed the usage.
+var errHelp = errors.New("help requested")
+
+// newFlags creates the option set for one sub-command.
+func newFlags(env *Env, cmd, synopsis string) *optSet {
+	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	return &optSet{
+		FlagSet:  fs,
+		cmd:      cmd,
+		synopsis: synopsis,
+		stdout:   env.Stdout,
+		stderr:   env.Stderr,
+		shortFor: map[string]rune{},
+		longFor:  map[rune]string{},
+	}
+}
+
+// alias makes -c a short option for the already defined long option --long.
+func (s *optSet) alias(c rune, long string) {
+	if s.Lookup(long) == nil || s.Lookup(string(c)) != nil || s.longFor[c] != "" || c == 'h' {
+		panic(fmt.Sprintf("optSet.alias(%q, %q): bad alias", c, long))
+	}
+	s.shortFor[long] = c
+	s.longFor[c] = long
+}
+
+func isBoolFlag(f *flag.Flag) bool {
+	b, ok := f.Value.(interface{ IsBoolFlag() bool })
+	return ok && b.IsBoolFlag()
+}
+
+// parse sets the options in args and returns the operands.  Errors are
+// reported on stderr already; the caller only needs usageExit.
+func (s *optSet) parse(args []string) ([]string, error) {
+	var operands []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--":
+			return append(operands, args[i+1:]...), nil
+
+		case strings.HasPrefix(a, "--"):
+			name, val, hasVal := strings.Cut(a[2:], "=")
+			if name == "help" && !hasVal {
+				return nil, s.help()
+			}
+			var f *flag.Flag
+			if utf8.RuneCountInString(name) > 1 {
+				f = s.Lookup(name)
+			}
+			if f == nil {
+				return nil, s.fail("unknown option --%s", printable(name))
+			}
+			if !hasVal {
+				if isBoolFlag(f) {
+					val = "true"
+				} else if i+1 < len(args) {
+					i++
+					val = args[i]
+				} else {
+					return nil, s.fail("option --%s needs a value", name)
+				}
+			}
+			if err := s.Set(name, val); err != nil {
+				return nil, s.fail("option --%s: %v", name, err)
+			}
+
+		case len(a) > 1 && a[0] == '-':
+			for rest := a[1:]; rest != ""; {
+				c, size := utf8.DecodeRuneInString(rest)
+				opt := rest[:size]
+				rest = rest[size:]
+				if c == 'h' {
+					return nil, s.help()
+				}
+				name := string(c)
+				if long := s.longFor[c]; long != "" {
+					name = long
+				}
+				f := s.Lookup(name)
+				if f == nil {
+					return nil, s.fail("unknown option -%s", printable(opt))
+				}
+				if isBoolFlag(f) {
+					if err := s.Set(name, "true"); err != nil {
+						return nil, s.fail("option -%c: %v", c, err)
+					}
+					continue
+				}
+				val := rest
+				if val == "" {
+					if i+1 >= len(args) {
+						return nil, s.fail("option -%c needs a value", c)
+					}
+					i++
+					val = args[i]
+				}
+				if err := s.Set(name, val); err != nil {
+					return nil, s.fail("option -%c: %v", c, err)
+				}
+				break
+			}
+
+		default:
+			operands = append(operands, a)
+		}
+	}
+	return operands, nil
+}
+
+func (s *optSet) fail(format string, args ...any) error {
+	err := fmt.Errorf(format, args...)
+	fmt.Fprintf(s.stderr, "jwt %s: %v\nRun 'jwt %s --help' for usage.\n", s.cmd, err, s.cmd)
+	return err
+}
+
+func (s *optSet) help() error {
+	s.usage(s.stdout)
+	return errHelp
+}
+
+// usage writes the synopsis and the options, one per entry, with any short
+// alias beside its long name.
+func (s *optSet) usage(w io.Writer) {
+	fmt.Fprintf(w, "Usage: jwt %s %s\n\nOptions:\n", s.cmd, s.synopsis)
+	s.VisitAll(func(f *flag.Flag) {
+		var line string
+		switch c := s.shortFor[f.Name]; {
+		case c != 0:
+			line = fmt.Sprintf("  -%c, --%s", c, f.Name)
+		case utf8.RuneCountInString(f.Name) == 1:
+			line = "  -" + f.Name
+		default:
+			line = "      --" + f.Name
+		}
+		arg, text := flag.UnquoteUsage(f)
+		if arg != "" {
+			line += " " + strings.ToUpper(arg)
+		}
+		switch f.DefValue {
+		case "", "false", "0", "0s":
+		default:
+			text += fmt.Sprintf(" (default %q)", f.DefValue)
+		}
+		fmt.Fprintf(w, "%s\n        %s\n", line, text)
+	})
+	fmt.Fprintln(w, "\n  -h, --help\n        show this help")
+}
+
+// printable quotes an option name only when it needs it.
+func printable(s string) string {
+	q := fmt.Sprintf("%q", s)
+	if q[1:len(q)-1] == s {
+		return s
+	}
+	return q
+}
+
+// usageExit maps an option parsing error to an exit code.
+func usageExit(err error) int {
+	if errors.Is(err, errHelp) {
+		return ExitOK
+	}
+	return ExitUsage
+}

@@ -7,16 +7,16 @@ import (
 	"go.pennock.tech/jwt/jose/jws"
 )
 
-func (o *inputOpts) register(fs interface {
-	BoolVar(*bool, string, bool, string)
-	StringVar(*string, string, string, string)
-}) {
-	fs.BoolVar(&o.files, "f", false, "arguments are files containing tokens")
-	fs.BoolVar(&o.urls, "u", false, "arguments are URLs to fetch tokens from")
+func (o *inputOpts) register(fs *optSet) {
+	fs.BoolVar(&o.files, "files", false, "arguments are files containing tokens")
+	fs.BoolVar(&o.urls, "urls", false, "arguments are URLs to fetch tokens from")
 	fs.BoolVar(&o.creds, "creds", false, "arguments are NATS-style creds files; use their JWT block")
-	fs.StringVar(&o.envVar, "env", "", "read a token from this environment variable")
+	fs.StringVar(&o.envVar, "env", "", "read a token from the environment variable `VAR`")
 	fs.BoolVar(&o.insecureHTTP, "insecure-http", false, "allow http:// URLs")
-	fs.BoolVar(&o.verbose, "v", false, "verbose: report fetches and other actions on stderr")
+	fs.BoolVar(&o.verbose, "verbose", false, "report fetches and other actions on stderr")
+	fs.alias('f', "files")
+	fs.alias('u', "urls")
+	fs.alias('v', "verbose")
 }
 
 func runDecode(env *Env, args []string) int {
@@ -25,7 +25,7 @@ func runDecode(env *Env, args []string) int {
 	var d displayOpts
 	in.register(fs)
 	d.register(fs)
-	pos, err := parseArgs(fs, args)
+	pos, err := fs.parse(args)
 	if err != nil {
 		return usageExit(err)
 	}

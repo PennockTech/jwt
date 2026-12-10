@@ -16,14 +16,14 @@ func runBase64(env *Env, args []string) int {
 	var decode, strict, std, pad bool
 	var wrap int
 	var pemLabel string
-	fs.BoolVar(&decode, "d", false, "decode instead of encode")
 	fs.BoolVar(&decode, "decode", false, "decode instead of encode")
+	fs.alias('d', "decode")
 	fs.BoolVar(&strict, "strict", false, "decode: reject whitespace, padding, the other alphabet and non-canonical endings")
 	fs.BoolVar(&std, "std", false, "use the standard base64 alphabet ('+', '/') instead of base64url")
 	fs.BoolVar(&pad, "pad", false, "encode: add '=' padding")
 	fs.IntVar(&wrap, "wrap", 0, "encode: wrap lines at this many characters (0: one line)")
 	fs.StringVar(&pemLabel, "pem", "", "encode: write PEM armour with this label (implies --std --pad --wrap 64)")
-	pos, err := parseArgs(fs, args)
+	pos, err := fs.parse(args)
 	if err != nil {
 		return usageExit(err)
 	}

@@ -2,8 +2,6 @@
 package cli
 
 import (
-	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"net/http"
@@ -156,47 +154,6 @@ func runVersion(env *Env, _ []string) int {
 	}
 	fmt.Fprintf(env.Stdout, "jwt %s\n", v)
 	return ExitOK
-}
-
-// parseArgs parses flags interleaved with positional arguments; "--" ends
-// flag parsing.  -h/--help prints usage and returns errHelp.
-func parseArgs(fs *flag.FlagSet, args []string) ([]string, error) {
-	var pos, rest []string
-	if i := slices.Index(args, "--"); i >= 0 {
-		args, rest = args[:i], args[i+1:]
-	}
-	for {
-		if err := fs.Parse(args); err != nil {
-			return nil, err
-		}
-		if fs.NArg() == 0 {
-			break
-		}
-		pos = append(pos, fs.Arg(0))
-		args = fs.Args()[1:]
-	}
-	return append(pos, rest...), nil
-}
-
-var errHelp = flag.ErrHelp
-
-// newFlags creates a FlagSet whose errors go to env.Stderr.
-func newFlags(env *Env, name, synopsis string) *flag.FlagSet {
-	fs := flag.NewFlagSet(name, flag.ContinueOnError)
-	fs.SetOutput(env.Stderr)
-	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), "Usage: jwt %s %s\n\nOptions:\n", name, synopsis)
-		fs.PrintDefaults()
-	}
-	return fs
-}
-
-// usageExit maps a flag parsing error to an exit code.
-func usageExit(err error) int {
-	if errors.Is(err, errHelp) {
-		return ExitOK
-	}
-	return ExitUsage
 }
 
 // stringList is a repeatable string flag.

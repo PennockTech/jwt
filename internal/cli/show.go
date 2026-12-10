@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"flag"
 	"fmt"
 	"regexp"
 	"strings"
@@ -30,13 +29,13 @@ type displayOpts struct {
 	loc      *time.Location
 }
 
-func (d *displayOpts) register(fs *flag.FlagSet) {
+func (d *displayOpts) register(fs *optSet) {
 	fs.BoolVar(&d.forceJSONC, "jsonc", false, "JSONC output with // comments (default when stdout is a terminal)")
-	fs.BoolVar(&d.forceJSONC, "c", false, "shorthand for --jsonc")
 	fs.BoolVar(&d.forceJSON, "json", false, "plain JSON output; warnings go to stderr (default when stdout is not a terminal)")
-	fs.BoolVar(&d.noHeader, "H", false, "do not show the JOSE header")
 	fs.BoolVar(&d.noHeader, "no-header", false, "do not show the JOSE header")
-	fs.BoolVar(&d.noHeader, "payload-only", false, "show only the payload (same as -H)")
+	fs.BoolVar(&d.noHeader, "payload-only", false, "show only the payload (same as --no-header)")
+	fs.alias('c', "jsonc")
+	fs.alias('H', "no-header")
 	fs.BoolVar(&d.envelope, "envelope", false, `one JSON object {"header":…,"payload":…} instead of two documents`)
 	fs.BoolVar(&d.raw, "raw", false, "print the decoded header and payload bytes exactly, unformatted")
 	fs.StringVar(&d.tz, "tz", "UTC", `time zone for time comments: "UTC", "local", or an IANA zone name`)

@@ -69,7 +69,7 @@ changes format (keeping private material only with --private).
 	if sub == "convert" {
 		fs.BoolVar(&private, "private", false, "keep private key material")
 	}
-	pos, err := parseArgs(fs, args)
+	pos, err := fs.parse(args)
 	if err != nil {
 		return usageExit(err)
 	}
@@ -138,7 +138,7 @@ func runJWKS(env *Env, args []string) int {
 	if len(args) > 0 && args[0] == "show" {
 		args = args[1:]
 	}
-	fs := newFlags(env, "jwks [show]", "[options] URL|FILE|-  |  --issuer URL")
+	fs := newFlags(env, "jwks", "[show] [options] URL|FILE|-  |  jwt jwks [show] [options] --issuer URL")
 	var (
 		d                       displayOpts
 		issuer                  string
@@ -147,9 +147,10 @@ func runJWKS(env *Env, args []string) int {
 	d.register(fs)
 	fs.StringVar(&issuer, "issuer", "", "discover the key set of this OIDC/OAuth issuer `URL`")
 	fs.BoolVar(&insecure, "insecure-http", false, "allow http:// URLs")
-	fs.BoolVar(&verbose, "v", false, "report fetches on stderr")
+	fs.BoolVar(&verbose, "verbose", false, "report fetches on stderr")
+	fs.alias('v', "verbose")
 	fs.BoolVar(&noCC, "no-cache", false, "do not read or write the HTTP cache")
-	pos, err := parseArgs(fs, args)
+	pos, err := fs.parse(args)
 	if err != nil {
 		return usageExit(err)
 	}

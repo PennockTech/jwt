@@ -250,7 +250,7 @@ func runSign(env *Env, args []string) int {
 	fs.BoolVar(&allowWeak, "allow-weak-crypto", false, "sign with a key below the minimum strength")
 	fs.BoolVar(&anyPayload, "any-payload", false, "sign the input bytes exactly, even if not a JSON object")
 	fs.BoolVar(&compact, "compact", false, "minify the JSON payload before signing")
-	pos, err := parseArgs(fs, args)
+	pos, err := fs.parse(args)
 	if err != nil {
 		return usageExit(err)
 	}

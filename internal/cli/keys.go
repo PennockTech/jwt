@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
-	"flag"
 	"fmt"
 	"strings"
 
@@ -22,9 +21,9 @@ type keyOpts struct {
 	secretEnc  string
 }
 
-func (k *keyOpts) register(fs *flag.FlagSet) {
+func (k *keyOpts) register(fs *optSet) {
 	fs.Var(&k.keyFiles, "key", "key `FILE`: JWK, JWK Set, PEM (public key, private key or certificate) or DER (repeatable)")
-	fs.Var(&k.keyFiles, "k", "shorthand for --key")
+	fs.alias('k', "key")
 	fs.StringVar(&k.secretFile, "secret-file", "", "HMAC secret from `FILE` (exact bytes; see --secret-encoding)")
 	fs.StringVar(&k.secretEnv, "secret-env", "", "HMAC secret from environment variable `VAR`")
 	fs.StringVar(&k.secretEnc, "secret-encoding", "raw", "how the HMAC secret is written: raw, base64, base64url or hex")

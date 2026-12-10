@@ -2,7 +2,6 @@ package cli
 
 import (
 	"errors"
-	"flag"
 	"fmt"
 	"maps"
 	"slices"
@@ -37,7 +36,7 @@ type policyOpts struct {
 	diagnose          bool
 }
 
-func (p *policyOpts) register(fs *flag.FlagSet) {
+func (p *policyOpts) register(fs *optSet) {
 	fs.Var(&p.algs, "alg", "accept only this `ALG` (repeatable or comma-separated); never widens what the key allows")
 	fs.StringVar(&p.kid, "kid", "", "select keys by this `KID` instead of the header's kid")
 	fs.BoolVar(&p.allowNone, "allow-none", false, `accept unsigned tokens (alg "none")`)
@@ -92,7 +91,7 @@ type claimOpts struct {
 	require   stringList
 }
 
-func (c *claimOpts) register(fs *flag.FlagSet) {
+func (c *claimOpts) register(fs *optSet) {
 	fs.DurationVar(&c.leeway, "leeway", 0, "clock skew allowance for exp and nbf, eg 30s")
 	fs.BoolVar(&c.ignoreExp, "ignore-exp", false, "do not fail expired tokens (debugging)")
 	fs.Var(&c.aud, "aud", "require aud to contain `AUD` (repeatable: any one suffices)")
@@ -145,9 +144,9 @@ func runVerify(env *Env, args []string) int {
 	co.register(fs)
 	ro.register(fs)
 	fs.Var(&natsIssuerKeys, "issuer-key", "NATS: the issuer's full public `NKEY`, or a file of them (repeatable); must match iss")
-	fs.BoolVar(&quiet, "q", false, "quiet: no token output; only the exit status and errors on stderr")
-	fs.BoolVar(&quiet, "quiet", false, "same as -q")
-	pos, err := parseArgs(fs, args)
+	fs.BoolVar(&quiet, "quiet", false, "no token output; only the exit status and errors on stderr")
+	fs.alias('q', "quiet")
+	pos, err := fs.parse(args)
 	if err != nil {
 		return usageExit(err)
 	}

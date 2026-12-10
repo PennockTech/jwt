@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
-	"flag"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -22,7 +21,7 @@ type remoteOpts struct {
 	noCache         bool
 }
 
-func (r *remoteOpts) register(fs *flag.FlagSet) {
+func (r *remoteOpts) register(fs *optSet) {
 	fs.Var(&r.jwks, "jwks", "JWK Set from `URL` (https) or file (repeatable)")
 	fs.StringVar(&r.issuer, "issuer", "", "OIDC/OAuth issuer `URL`: discover its jwks_uri; the token's iss must match (unless --iss)")
 	fs.BoolVar(&r.issuerFromToken, "issuer-from-token", false, "discover keys from the token's own iss (shows only that the named issuer signed it)")

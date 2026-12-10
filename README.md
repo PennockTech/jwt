@@ -91,6 +91,16 @@ secrets are only accepted from `--secret-file` and `--secret-env`.
 | `jwks [show]` | Show a JWK Set from a file, a URL or an issuer, with each key annotated. |
 | `base64url` (`b64u`) | Encode or decode base64url (with `--std`, `--pad` and `--pem` for the other dialects). |
 
+Options follow getopt conventions:
+
+- Long options take two dashes: `--key FILE` or `--key=FILE`. A single-dash
+  `-key` means `-k ey`.
+- Single-letter options stack: `-qk FILE` is `-q -k FILE`, and `-kFILE` is
+  `-k FILE`.
+- Options may come after operands. `--` ends the options, and `-` means
+  stdin.
+- `-h` or `--help` lists a command's options.
+
 These display options apply to `decode` and `verify`:
 
 - `-H` hides the header.
@@ -271,7 +281,7 @@ The GitHub Actions in this repository are pinned by commit hash:
 
 ## Licence
 
-Copyright 2026 Pennock Tech.
+Copyright 2026 Pennock Tech, LLC.
 
 Licensed under the [Apache License, Version 2.0](LICENSE). Test vectors under
 `testdata/corpus/` keep their own terms, recorded in that directory's README.

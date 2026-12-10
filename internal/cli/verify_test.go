@@ -84,6 +84,8 @@ func TestVerify(t *testing.T) {
 		{"hmac env", map[string]string{"S": string(secret)}, []string{"-q", "--secret-env", "S", good}, ExitOK, nil, nil},
 		{"hmac env unset", nil, []string{"-q", "--secret-env", "S", good}, ExitKey, []string{"S is empty or unset"}, nil},
 		{"hmac jwk", nil, []string{"-q", "-k", rfc + "a1-hs256.priv.jwk", "--ignore-exp", "@" + rfc + "a1-hs256.jws"}, ExitOK, nil, nil},
+		{"stacked options", nil, []string{"-qk" + rfc + "a1-hs256.priv.jwk", "@" + rfc + "a1-hs256.jws", "--ignore-exp"}, ExitOK, nil, nil},
+		{"single-dash long option", nil, []string{"-q", "-k", rfc + "a1-hs256.priv.jwk", "-ignore-exp", "@" + rfc + "a1-hs256.jws"}, ExitUsage, []string{"unknown option -i"}, nil},
 		{"wrong secret", nil, []string{"-q", "--secret-file", secretNL, good}, ExitSignature, []string{"signature FAILED (signature)"}, nil},
 		{"diagnose newline", nil, []string{"-q", "--diagnose", "--secret-file", secretNL, good}, ExitSignature, []string{"DIAGNOSIS: would verify if the trailing newline were removed", "NOT accepted"}, nil},
 		{"diagnose base64", nil, []string{"-q", "--diagnose", "--secret-file", secretB64, good}, ExitSignature, []string{"DIAGNOSIS: would verify with --secret-encoding base64"}, nil},

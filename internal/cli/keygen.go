@@ -38,7 +38,7 @@ func runKeygen(env *Env, args []string) int {
 	fs.StringVar(&kid, "kid", "", "kid for JWK output (default: RFC 7638 thumbprint; none for HMAC)")
 	fs.IntVar(&bits, "bits", alg.DefaultRSABits, "RSA modulus size")
 	fs.BoolVar(&allowWeak, "allow-weak-crypto", false, "allow sizes below the minimum strength")
-	pos, err := parseArgs(fs, args)
+	pos, err := fs.parse(args)
 	if err != nil {
 		return usageExit(err)
 	}
