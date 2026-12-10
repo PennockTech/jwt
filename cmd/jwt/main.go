@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"time"
+	_ "time/tzdata" // --tz works where the OS has no zoneinfo (Windows)
 
 	"go.pennock.tech/jwt/internal/cli"
 )
