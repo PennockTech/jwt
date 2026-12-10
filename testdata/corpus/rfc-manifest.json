@@ -1,0 +1,188 @@
+{
+  "generated_by": "gen/extract_rfc.py",
+  "vectors": [
+    {
+      "name": "rfc7515-a1-hs256",
+      "token": "rfc7515/a1-hs256.jws",
+      "key": "rfc7515/a1-hs256.priv.jwk",
+      "alg": "HS256",
+      "expect": "valid",
+      "source": "RFC 7515 Appendix A.1.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc7515.html#appendix-A.1",
+      "license": "IETF-TLP-4.e-BSD",
+      "reproducible": true,
+      "sign_key": "rfc7515/a1-hs256.priv.jwk"
+    },
+    {
+      "name": "rfc7515-a2-rs256",
+      "token": "rfc7515/a2-rs256.jws",
+      "key": "rfc7515/a2-rs256.pub.jwk",
+      "alg": "RS256",
+      "expect": "valid",
+      "source": "RFC 7515 Appendix A.2.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc7515.html#appendix-A.2",
+      "license": "IETF-TLP-4.e-BSD",
+      "reproducible": true,
+      "sign_key": "rfc7515/a2-rs256.priv.jwk"
+    },
+    {
+      "name": "rfc7515-a3-es256",
+      "token": "rfc7515/a3-es256.jws",
+      "key": "rfc7515/a3-es256.pub.jwk",
+      "alg": "ES256",
+      "expect": "valid",
+      "source": "RFC 7515 Appendix A.3.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc7515.html#appendix-A.3",
+      "license": "IETF-TLP-4.e-BSD",
+      "reproducible": false,
+      "sign_key": "rfc7515/a3-es256.priv.jwk"
+    },
+    {
+      "name": "rfc7515-a4-es512",
+      "token": "rfc7515/a4-es512.jws",
+      "key": "rfc7515/a4-es512.pub.jwk",
+      "alg": "ES512",
+      "expect": "valid",
+      "source": "RFC 7515 Appendix A.4.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc7515.html#appendix-A.4",
+      "license": "IETF-TLP-4.e-BSD",
+      "reproducible": false,
+      "sign_key": "rfc7515/a4-es512.priv.jwk"
+    },
+    {
+      "name": "rfc7515-a5-none",
+      "token": "rfc7515/a5-none.jws",
+      "alg": "none",
+      "expect": "policy",
+      "source": "RFC 7515 Appendix A.5",
+      "url": "https://www.rfc-editor.org/rfc/rfc7515.html#appendix-A.5",
+      "license": "IETF-TLP-4.e-BSD",
+      "note": "unsecured JWS; valid only with --allow-none"
+    },
+    {
+      "name": "rfc7519-s3.1-hs256",
+      "token": "rfc7519/s3.1-hs256.jwt",
+      "key": "rfc7515/a1-hs256.priv.jwk",
+      "alg": "HS256",
+      "expect": "valid",
+      "claims": "expired",
+      "source": "RFC 7519 Section 3.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc7519.html#section-3.1",
+      "license": "IETF-TLP-4.e-BSD",
+      "note": "exp 1300819380 is in 2011; verify must report claims failure"
+    },
+    {
+      "name": "rfc7519-s6.1-none",
+      "token": "rfc7519/s6.1-none.jwt",
+      "alg": "none",
+      "expect": "policy",
+      "source": "RFC 7519 Section 6.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc7519.html#section-6.1",
+      "license": "IETF-TLP-4.e-BSD"
+    },
+    {
+      "name": "rfc7519-a1-jwe",
+      "token": "rfc7519/a1-jwe.jwt",
+      "alg": "RSA1_5",
+      "expect": "jwe",
+      "source": "RFC 7519 Appendix A.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc7519.html#appendix-A.1",
+      "license": "IETF-TLP-4.e-BSD",
+      "note": "JWE: header shown, payload not decrypted"
+    },
+    {
+      "name": "rfc8037-a4-eddsa",
+      "token": "rfc8037/a4-eddsa.jws",
+      "key": "rfc8037/a2-ed25519.pub.jwk",
+      "alg": "EdDSA",
+      "expect": "valid",
+      "source": "RFC 8037 Appendix A.4",
+      "url": "https://www.rfc-editor.org/rfc/rfc8037.html#appendix-A.4",
+      "license": "IETF-TLP-4.e-BSD",
+      "reproducible": true,
+      "sign_key": "rfc8037/a1-ed25519.priv.jwk",
+      "thumbprint": "kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k"
+    },
+    {
+      "name": "rfc9964-a1-ml-dsa-44",
+      "token": "rfc9964/ML-DSA-44.jws",
+      "key": "rfc9964/ML-DSA-44.pub.jwk",
+      "alg": "ML-DSA-44",
+      "expect": "valid",
+      "source": "RFC 9964 Appendix A.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9964.html#appendix-A.1",
+      "license": "IETF-TLP-4.e-BSD",
+      "reproducible": true,
+      "sign_key": "rfc9964/ML-DSA-44.priv.jwk",
+      "thumbprint": "T4xl70S7MT6Zeq6r9V9fPJGVn76wfnXJ21-gyo0Gu6o"
+    },
+    {
+      "name": "rfc9964-a1-ml-dsa-44-nats-ctx",
+      "token": "rfc9964/ML-DSA-44.jws",
+      "key": "rfc9964/ML-DSA-44.pub.jwk",
+      "alg": "ML-DSA-44",
+      "expect": "bad-signature",
+      "options": {
+        "mldsa_context": "NATS jwt v2"
+      },
+      "source": "RFC 9964 Appendix A.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9964.html#appendix-A.1",
+      "license": "IETF-TLP-4.e-BSD",
+      "note": "non-empty ML-DSA context must not verify"
+    },
+    {
+      "name": "rfc9964-a1-ml-dsa-65",
+      "token": "rfc9964/ML-DSA-65.jws",
+      "key": "rfc9964/ML-DSA-65.pub.jwk",
+      "alg": "ML-DSA-65",
+      "expect": "valid",
+      "source": "RFC 9964 Appendix A.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9964.html#appendix-A.1",
+      "license": "IETF-TLP-4.e-BSD",
+      "reproducible": true,
+      "sign_key": "rfc9964/ML-DSA-65.priv.jwk",
+      "thumbprint": "Suiu29qbfuaBaR4Ats-c6XQBePB_OpAxAwcTR_0KXVM"
+    },
+    {
+      "name": "rfc9964-a1-ml-dsa-65-nats-ctx",
+      "token": "rfc9964/ML-DSA-65.jws",
+      "key": "rfc9964/ML-DSA-65.pub.jwk",
+      "alg": "ML-DSA-65",
+      "expect": "bad-signature",
+      "options": {
+        "mldsa_context": "NATS jwt v2"
+      },
+      "source": "RFC 9964 Appendix A.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9964.html#appendix-A.1",
+      "license": "IETF-TLP-4.e-BSD",
+      "note": "non-empty ML-DSA context must not verify"
+    },
+    {
+      "name": "rfc9964-a1-ml-dsa-87",
+      "token": "rfc9964/ML-DSA-87.jws",
+      "key": "rfc9964/ML-DSA-87.pub.jwk",
+      "alg": "ML-DSA-87",
+      "expect": "valid",
+      "source": "RFC 9964 Appendix A.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9964.html#appendix-A.1",
+      "license": "IETF-TLP-4.e-BSD",
+      "reproducible": true,
+      "sign_key": "rfc9964/ML-DSA-87.priv.jwk",
+      "thumbprint": "tRn1JNIkgMsABVQBlXeDHxAIcclh-2IX0UdDEzPt5XU"
+    },
+    {
+      "name": "rfc9964-a1-ml-dsa-87-nats-ctx",
+      "token": "rfc9964/ML-DSA-87.jws",
+      "key": "rfc9964/ML-DSA-87.pub.jwk",
+      "alg": "ML-DSA-87",
+      "expect": "bad-signature",
+      "options": {
+        "mldsa_context": "NATS jwt v2"
+      },
+      "source": "RFC 9964 Appendix A.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc9964.html#appendix-A.1",
+      "license": "IETF-TLP-4.e-BSD",
+      "note": "non-empty ML-DSA context must not verify"
+    }
+  ]
+}
