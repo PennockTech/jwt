@@ -12,8 +12,9 @@ it signs and verifies, as JSON.
 
 ## Rules
 
-- **`decode` never verifies.** Only `jwt verify` checks a signature. Never
-  report a token as valid from `decode` output.
+- **`decode` never verifies**, nor do `diff`, `extract` or `cert show`.
+  Only `jwt verify` checks a signature. Never report a token as valid from
+  their output, nor from a "looks like" line, which is by contents only.
 - **Judge by the exit code, not by reading the output.** 0 means the
   signature verified against a key you chose and the claims are valid. 8
   means it verified only against a key the token itself named: say so, and
@@ -43,17 +44,28 @@ jwt keygen --alg ALG --out FILE [--public-out FILE]
 jwt jwk thumbprint|public|convert [FILE|-]
 jwt jwks show FILE|URL | --issuer URL
 jwt nkey gen|public|inspect|export|import ...
+jwt extract [FILE|-]                    find the JWTs in headers, cookies, curl -v output, JSON
+jwt diff TOKEN1 TOKEN2                  differences by JSON Pointer path; exit 9 if any
+jwt cert show [FILE|-]                  certificates (PEM, DER, x5c) with thumbprints and pins
+jwt time [TIME ...]                     epoch seconds <-> RFC 3339
+jwt hmac --secret-file FILE [--github|--stripe|--slack] [--expect SIG] [FILE|-]
 jwt base64url [-d] [FILE|-]
 jwt help [COMMAND|TOPIC]
 ```
 
 Key sources for verify: `--key FILE` (JWK, JWK Set, PEM, DER),
 `--secret-file`/`--secret-env` (HMAC), `--jwks URL|FILE`, `--issuer URL`
-(OIDC discovery). NATS JWTs need none, but then exit 8 unless
+(OIDC discovery), `--ca FILE` with `--ca-name NAME` (the token's x5c
+chain). NATS JWTs need none, but then exit 8 unless
 `--issuer-nkey NKEY|FILE` or `--issuer-nkey-seed FILE` pins the issuer.
 
 Expectations: `--aud`, `--iss`, `--sub`, `--typ`, `--require CLAIM`,
-`--leeway DUR`.
+`--leeway DUR`. `--at TIME` checks times as at another moment.
+
+To find tokens in a log, HTTP capture or cookie jar, use `jwt extract` or
+`--extract`, rather than copying them out by hand: it never prints values
+that are not JWTs. `jwt hmac` takes the secret only from a file or
+environment variable, like verify; `--expect` compares in constant time.
 
 ## Output
 
