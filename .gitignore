@@ -35,3 +35,6 @@ go.work.sum
 
 # The jwt binary built by "go build ./cmd/jwt" at the top level
 /jwt
+
+# Release archives built by the release workflow
+/dist/

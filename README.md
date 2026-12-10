@@ -58,6 +58,9 @@ GOEXPERIMENT=runtimesecret go install go.pennock.tech/jwt/cmd/jwt@latest
 
 From a checkout, `make release` builds that way.
 
+Each GitHub release has binaries built that way for Linux, macOS and
+Windows on amd64 and arm64, with a `SHA256SUMS` file.
+
 ## Quick start
 
 ```bash
@@ -432,6 +435,23 @@ The GitHub Actions in this repository are pinned by commit hash:
 
 - `pinact run -u --min-age 7` updates them.
 - `zizmor` audits the workflows (CI runs it too).
+
+### Releasing
+
+Push a `vMAJOR.MINOR.PATCH` tag (optionally with `-PRERELEASE`) on a commit
+that is on `main`. The release workflow (`.github/workflows/release.yaml`):
+
+1. checks the tag's form and that its commit is on `main`;
+2. runs the tests with `GOEXPERIMENT=runtimesecret`;
+3. builds the archives, checking that the binary reports the tag as its
+   version and that memory erasure is on;
+4. creates a **draft** release with the archives, `SHA256SUMS` and generated
+   notes.
+
+Review the draft, then publish it. The repository should have immutable
+releases enabled (Settings → General → Releases): once a release is
+published, its tag and assets cannot be changed or replaced, which is why
+the workflow stops at a draft.
 
 ## Licence
 
