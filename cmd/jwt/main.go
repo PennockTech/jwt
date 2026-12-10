@@ -26,6 +26,7 @@ func main() {
 		StdinIsTTY:  isTTY(os.Stdin),
 		HTTPClient:  &http.Client{Timeout: 30 * time.Second},
 		ReadFile:    os.ReadFile,
+		CacheDir:    os.UserCacheDir,
 		WriteFile:   func(p string, b []byte) error { return os.WriteFile(p, b, 0o600) },
 	}))
 }

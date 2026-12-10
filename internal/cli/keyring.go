@@ -1,0 +1,223 @@
+package cli
+
+import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"flag"
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"go.pennock.tech/jwt/jose/jwk"
+	"go.pennock.tech/jwt/jose/jws"
+	"go.pennock.tech/jwt/keysrc"
+)
+
+// remoteOpts are the network key sources.
+type remoteOpts struct {
+	jwks            stringList
+	issuer          string
+	issuerFromToken bool
+	noCache         bool
+}
+
+func (r *remoteOpts) register(fs *flag.FlagSet) {
+	fs.Var(&r.jwks, "jwks", "JWK Set from `URL` (https) or file (repeatable)")
+	fs.StringVar(&r.issuer, "issuer", "", "OIDC/OAuth issuer `URL`: discover its jwks_uri; the token's iss must match (unless --iss)")
+	fs.BoolVar(&r.issuerFromToken, "issuer-from-token", false, "discover keys from the token's own iss (shows only that the named issuer signed it)")
+	fs.BoolVar(&r.noCache, "no-cache", false, "do not read or write the HTTP cache")
+}
+
+func (r *remoteOpts) any() bool {
+	return len(r.jwks) > 0 || r.issuer != "" || r.issuerFromToken
+}
+
+func isURL(s string) bool {
+	return strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "http://")
+}
+
+// remoteSet is one JWK Set URL and what it last yielded.
+type remoteSet struct {
+	url       string
+	keys      []*jwk.Key
+	cached    bool
+	refreshed bool
+}
+
+// keyring holds the keys for a verify run: static keys from files and
+// secrets, plus JWK Sets fetched by URL.
+type keyring struct {
+	f       *keysrc.Fetcher
+	static  []*jwk.Key
+	remotes []*remoteSet
+	// byIssuer caches --issuer-from-token lookups.
+	byIssuer map[string][]*remoteSet
+	notes    []string
+	verbose  bool
+	env      *Env
+}
+
+func newFetcher(env *Env, insecureHTTP, verbose, noCache bool) *keysrc.Fetcher {
+	f := &keysrc.Fetcher{Client: env.HTTPClient, AllowHTTP: insecureHTTP, Now: env.Now}
+	if verbose {
+		f.Log = func(format string, args ...any) { warnf(env, format, args...) }
+	}
+	if !noCache && env.CacheDir != nil {
+		if d, err := env.CacheDir(); err == nil && d != "" {
+			f.CacheDir = filepath.Join(d, "jwt")
+		}
+	}
+	return f
+}
+
+// loadRemote fetches a JWK Set, recording it in the ring.
+func (k *keyring) loadRemote(u string, refresh bool) (*remoteSet, error) {
+	set, doc, err := k.f.JWKS(context.Background(), u, refresh)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range set.Skipped {
+		k.notes = append(k.notes, "JWKS <"+u+">: skipped "+s)
+	}
+	rs := &remoteSet{url: u, cached: doc.Cached, refreshed: refresh}
+	for _, key := range set.Keys {
+		if key.KTY != "oct" {
+			key = key.Public()
+		}
+		rs.keys = append(rs.keys, key)
+	}
+	return rs, nil
+}
+
+// setup loads every source that does not depend on the token.  It returns
+// the expected issuer from --issuer, if any.
+func (k *keyring) setup(ko *keyOpts, ro *remoteOpts) (issuer string, status []string, err error) {
+	if ko.any() {
+		keys, notes, err := ko.load(k.env)
+		k.notes = append(k.notes, notes...)
+		if err != nil {
+			return "", nil, err
+		}
+		k.static = keys
+	}
+	for _, j := range ro.jwks {
+		if !isURL(j) {
+			data, err := k.env.ReadFile(j)
+			if err != nil {
+				return "", nil, err
+			}
+			set, err := jwk.ParseSet(data)
+			if err != nil {
+				return "", nil, fmt.Errorf("%s: %w", j, err)
+			}
+			for _, s := range set.Skipped {
+				k.notes = append(k.notes, j+": skipped "+s)
+			}
+			for _, key := range set.Keys {
+				key.Source = j
+				if key.KTY != "oct" {
+					key = key.Public()
+				}
+				k.static = append(k.static, key)
+			}
+			continue
+		}
+		rs, err := k.loadRemote(j, false)
+		if err != nil {
+			return "", nil, err
+		}
+		k.remotes = append(k.remotes, rs)
+		status = append(status, describeRemote(rs))
+	}
+	if ro.issuer != "" {
+		m, err := k.f.Discover(context.Background(), ro.issuer, false)
+		if err != nil {
+			return "", nil, err
+		}
+		status = append(status, fmt.Sprintf("issuer %s: metadata from %s", m.Issuer, m.URL))
+		rs, err := k.loadRemote(m.JWKSURI, false)
+		if err != nil {
+			return "", nil, err
+		}
+		k.remotes = append(k.remotes, rs)
+		status = append(status, describeRemote(rs))
+		issuer = m.Issuer
+	}
+	return issuer, status, nil
+}
+
+func describeRemote(rs *remoteSet) string {
+	how := "fetched"
+	if rs.cached {
+		how = "cached"
+	}
+	return fmt.Sprintf("keys: %d from JWKS <%s> (%s)", len(rs.keys), rs.url, how)
+}
+
+// keys returns the candidate keys for t.  With --issuer-from-token it
+// discovers the token's issuer first.
+func (k *keyring) keys(t *jws.Token, fromToken bool) ([]*jwk.Key, []*remoteSet, []string, error) {
+	out := append([]*jwk.Key(nil), k.static...)
+	sets := append([]*remoteSet(nil), k.remotes...)
+	var status []string
+	if fromToken {
+		iss, err := tokenIssuer(t)
+		if err != nil {
+			return nil, nil, nil, &jws.Error{Kind: jws.KindKey, Err: fmt.Errorf("--issuer-from-token: %w", err)}
+		}
+		status = append(status, fmt.Sprintf("WARNING: KEYS CHOSEN BY THE TOKEN: discovered from its own iss %q (--issuer-from-token); this shows only that that issuer signed it", iss))
+		rss, ok := k.byIssuer[iss]
+		if !ok {
+			m, err := k.f.Discover(context.Background(), iss, false)
+			if err != nil {
+				return nil, nil, status, &jws.Error{Kind: jws.KindKey, Err: err}
+			}
+			rs, err := k.loadRemote(m.JWKSURI, false)
+			if err != nil {
+				return nil, nil, status, &jws.Error{Kind: jws.KindKey, Err: err}
+			}
+			rss = []*remoteSet{rs}
+			k.byIssuer[iss] = rss
+		}
+		sets = append(sets, rss...)
+		for _, rs := range rss {
+			status = append(status, describeRemote(rs))
+		}
+	}
+	for _, rs := range sets {
+		out = append(out, rs.keys...)
+	}
+	return out, sets, status, nil
+}
+
+// refresh refetches cached sets once, for key rotation.  It reports
+// whether anything was refetched.
+func (k *keyring) refresh(sets []*remoteSet) (bool, error) {
+	did := false
+	for _, rs := range sets {
+		if !rs.cached || rs.refreshed {
+			continue
+		}
+		n, err := k.loadRemote(rs.url, true)
+		if err != nil {
+			return did, err
+		}
+		*rs = *n
+		did = true
+	}
+	return did, nil
+}
+
+func tokenIssuer(t *jws.Token) (string, error) {
+	var c struct {
+		Iss *string `json:"iss"`
+	}
+	if err := json.Unmarshal(t.PayloadBytes, &c); err != nil {
+		return "", fmt.Errorf("payload is not a claims set: %w", err)
+	}
+	if c.Iss == nil || *c.Iss == "" {
+		return "", errors.New("token has no iss")
+	}
+	return *c.Iss, nil
+}

@@ -41,7 +41,10 @@ type Env struct {
 	StdinIsTTY bool
 	HTTPClient *http.Client
 	ReadFile   func(string) ([]byte, error)
-	WriteFile  func(string, []byte) error
+	// CacheDir returns the user cache directory (os.UserCacheDir); nil
+	// disables the HTTP cache.
+	CacheDir  func() (string, error)
+	WriteFile func(string, []byte) error
 }
 
 type command struct {

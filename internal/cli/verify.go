@@ -4,6 +4,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -121,13 +123,14 @@ func exitFor(k jws.ErrKind) int {
 }
 
 func runVerify(env *Env, args []string) int {
-	fs := newFlags(env, "verify", "--key FILE|--secret-file FILE|--secret-env VAR [options] [TOKEN|-|@FILE ...]")
+	fs := newFlags(env, "verify", "KEY-SOURCE [options] [TOKEN|-|@FILE ...]\n\nKey sources: --key, --secret-file, --secret-env, --jwks, --issuer, --issuer-from-token.")
 	var (
 		in    inputOpts
 		d     displayOpts
 		ko    keyOpts
 		po    policyOpts
 		co    claimOpts
+		ro    remoteOpts
 		quiet bool
 	)
 	in.register(fs)
@@ -135,6 +138,7 @@ func runVerify(env *Env, args []string) int {
 	ko.register(fs)
 	po.register(fs)
 	co.register(fs)
+	ro.register(fs)
 	fs.BoolVar(&quiet, "q", false, "quiet: no token output; only the exit status and errors on stderr")
 	fs.BoolVar(&quiet, "quiet", false, "same as -q")
 	pos, err := parseArgs(fs, args)
@@ -150,23 +154,37 @@ func runVerify(env *Env, args []string) int {
 		warnf(env, "%v", err)
 		return ExitUsage
 	}
-	if !ko.any() && !pol.AllowNone {
+	if !ko.any() && !ro.any() && !pol.AllowNone {
 		warnf(env, "verify: %v", errNoKeys)
 		return ExitUsage
 	}
-	var keys []*jwk.Key
-	if ko.any() {
-		var notes []string
-		keys, notes, err = ko.load(env)
-		for _, n := range notes {
-			if in.verbose || err != nil || len(keys) == 0 {
+	if ro.issuer != "" && ro.issuerFromToken {
+		warnf(env, "verify: --issuer and --issuer-from-token conflict")
+		return ExitUsage
+	}
+	ring := &keyring{
+		f:        newFetcher(env, in.insecureHTTP, in.verbose, ro.noCache),
+		byIssuer: map[string][]*remoteSet{},
+		verbose:  in.verbose,
+		env:      env,
+	}
+	issuer, setupStatus, err := ring.setup(&ko, &ro)
+	reportNotes := func(always bool) {
+		for _, n := range ring.notes {
+			if always || in.verbose {
 				warnf(env, "%s", n)
 			}
 		}
-		if err != nil {
-			warnf(env, "%v", err)
-			return ExitKey
-		}
+		ring.notes = nil
+	}
+	if err != nil {
+		reportNotes(true)
+		warnf(env, "%v", err)
+		return ExitKey
+	}
+	reportNotes(len(ring.static)+len(ring.remotes) == 0 && !ro.issuerFromToken)
+	if issuer != "" && co.iss == "" {
+		co.iss = issuer
 	}
 
 	sources := in.gather(env, pos)
@@ -187,11 +205,40 @@ func runVerify(env *Env, args []string) int {
 		if len(sources) > 1 {
 			v.label = src.label
 		}
-		rc := verifyOne(t, keys, pol, &po, &co, env.Now(), v, in.verbose)
+		v.status = append(v.status, setupStatus...)
+		var rc int
+		keys, sets, kstatus, kerr := ring.keys(t, ro.issuerFromToken)
+		v.status = append(v.status, kstatus...)
+		reportNotes(false)
+		if kerr != nil {
+			v.status = append(v.status, fmt.Sprintf("signature FAILED (key): %v", kerr))
+			rc = ExitKey
+		} else {
+			mark := len(v.status)
+			rc = verifyOne(t, keys, pol, &po, &co, env.Now(), v, in.verbose)
+			// Key rotation: an unknown kid with cached keys earns one refetch.
+			if rc == ExitKey && t.Header.KID != "" {
+				did, rerr := ring.refresh(sets)
+				if rerr != nil {
+					v.status = append(v.status, fmt.Sprintf("refetch after unknown kid failed: %v", rerr))
+				} else if did {
+					v.status = v.status[:mark]
+					v.status = append(v.status, fmt.Sprintf("kid %q not in cached keys: refetched", t.Header.KID))
+					keys, _, _, _ = ring.keys(t, ro.issuerFromToken)
+					rc = verifyOne(t, keys, pol, &po, &co, env.Now(), v, in.verbose)
+				}
+			}
+		}
 		code = firstFailure(code, rc)
 		if quiet {
 			if rc != ExitOK {
-				for _, l := range v.status {
+				lines := slices.Clone(v.status)
+				for _, ptr := range slices.Sorted(maps.Keys(v.extra)) {
+					for _, c := range v.extra[ptr] {
+						lines = append(lines, ptr+": "+c)
+					}
+				}
+				for _, l := range lines {
 					if v.label != "" {
 						warnf(env, "%s: %s", v.label, l)
 					} else {

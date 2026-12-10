@@ -6,10 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"regexp"
 	"strings"
-	"time"
 
 	"go.pennock.tech/jwt/jose/jws"
 )
@@ -28,8 +26,6 @@ type tokenSource struct {
 	token string
 	err   error
 }
-
-const maxFetch = 1 << 20
 
 // gather resolves arguments to tokens.  A plain argument is a token; "-" is
 // stdin; "@path" is a file.  With -f every argument is a file, with -u a URL.
@@ -122,39 +118,12 @@ func splitContent(label string, b []byte, credsOnly bool) []tokenSource {
 	return out
 }
 
-// fetch GETs a URL with a timeout and size cap; https only unless allowed.
+// fetch GETs a token URL: https only unless allowed, size-capped, never
+// cached.
 func fetch(env *Env, url string, insecureHTTP, verbose bool) ([]byte, error) {
-	if allowed := strings.HasPrefix(url, "https://") || (insecureHTTP && strings.HasPrefix(url, "http://")); !allowed {
-		return nil, fmt.Errorf("refusing non-https URL %q (use --insecure-http to allow http)", url)
-	}
-	if verbose {
-		warnf(env, "fetching <%s>", url)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	d, err := newFetcher(env, insecureHTTP, verbose, true).Get(context.Background(), url, true)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "jwt-cli (go.pennock.tech/jwt)")
-	client := env.HTTPClient
-	if client == nil {
-		client = http.DefaultClient
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GET %s: %s", url, resp.Status)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxFetch+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(body) > maxFetch {
-		return nil, fmt.Errorf("GET %s: response larger than %d bytes", url, maxFetch)
-	}
-	return body, nil
+	return d.Body, nil
 }

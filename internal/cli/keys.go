@@ -35,7 +35,7 @@ func (k *keyOpts) any() bool {
 }
 
 // errNoKeys means no key source was given: a usage error.
-var errNoKeys = errors.New("no keys: give --key, --secret-file or --secret-env")
+var errNoKeys = errors.New("no keys: give --key, --secret-file, --secret-env, --jwks or --issuer")
 
 // load reads every key source.  notes are non-fatal problems (eg keys in a
 // JWK Set that this tool cannot use).
