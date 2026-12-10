@@ -21,6 +21,7 @@ var exitCodes = []struct {
 	{ExitUnsupported, "Unsupported (JWE, unknown algorithm, …)"},
 	{ExitPolicy, "Refused by policy (weak key, unknown crit, none, draft algorithm)"},
 	{ExitUntrusted, "The signature verified, but against a key the token itself chose (--issuer-from-token, NATS without --issuer-nkey); pin the issuer for 0"},
+	{ExitDiffer, "jwt diff: the tokens differ"},
 	{ExitUsage, "Usage error (EX_USAGE)"},
 	{ExitIOErr, "Writing the output failed (EX_IOERR), including an --out file that already exists"},
 }

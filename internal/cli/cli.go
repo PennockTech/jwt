@@ -24,6 +24,7 @@ const (
 	ExitUnsupported = 6  // JWE, unknown alg, unsupported feature
 	ExitPolicy      = 7  // refused by policy: weak crypto, unknown crit, none, draft
 	ExitUntrusted   = 8  // verified, but against a key the token itself chose
+	ExitDiffer      = 9  // jwt diff: the tokens differ
 	ExitUsage       = 64 // EX_USAGE
 	ExitIOErr       = 74 // EX_IOERR: writing output failed
 )
@@ -59,6 +60,7 @@ func commands() []command {
 	return []command{
 		{name: "decode", aliases: []string{"show"}, summary: "show a token's header and claims (never verifies)", run: runDecode},
 		{name: "verify", summary: "verify a token's signature and claims", run: runVerify},
+		{name: "diff", summary: "compare two tokens member by member, with the path to each difference", run: runDiff},
 		{name: "extract", summary: "find the tokens in HTTP headers, cookies, curl output, URLs or JSON", run: runExtract},
 		{name: "sign", summary: "sign a JSON payload (stdin or file) and print the token", run: runSign},
 		{name: "keygen", summary: "generate a signing key (JWK or PEM)", run: runKeygen},
