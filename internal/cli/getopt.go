@@ -83,6 +83,9 @@ func (s *optSet) parse(args []string) ([]string, error) {
 				return s.fail("option %s needs a non-empty value", shown)
 			}
 		}
+		if keyLike(val) {
+			return s.fail("option %s (value not shown): %w", shown, errKeyLikeArg)
+		}
 		seen[f.Name] = true
 		if err := s.Set(f.Name, val); err != nil {
 			return s.fail("option %s: %v", shown, err)
@@ -110,6 +113,9 @@ func (s *optSet) parse(args []string) ([]string, error) {
 				f = s.Lookup(name)
 			}
 			if f == nil {
+				if keyLike(name) {
+					return nil, s.fail("unknown option (name not shown): %w", errKeyLikeArg)
+				}
 				return nil, s.fail("unknown option --%s", printable(name))
 			}
 			if !hasVal {

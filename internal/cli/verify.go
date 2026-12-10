@@ -51,7 +51,7 @@ func (p *policyOpts) policy() (jws.Policy, error) {
 			}
 			al, ok := alg.Lookup(n)
 			if !ok {
-				return jws.Policy{}, fmt.Errorf("--alg: unknown algorithm %q (known: %s)", n, strings.Join(alg.Names(), " "))
+				return jws.Policy{}, fmt.Errorf("--alg: unknown algorithm %s (known: %s)", shown(n), strings.Join(alg.Names(), " "))
 			}
 			algs = append(algs, al.Name)
 		}

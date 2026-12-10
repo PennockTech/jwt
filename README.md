@@ -91,15 +91,20 @@ unless stdin is a terminal.
 
 **Keep tokens and secrets out of argv where you can.** Other users can read a
 command line with `ps(1)`. Prefer `-` (stdin), `@FILE` or `--env VAR`. HMAC
-secrets are only accepted from `--secret-file` and `--secret-env`.
+secrets come only from files and the environment: `--key` (an `oct` JWK),
+`--secret-file` or `--secret-env`.
 
 How `jwt` treats secrets in its messages:
 
 - **Command-line values are echoed freely**, since they are already on your
   screen and in your shell history. The exception is anything that looks
-  like private key material: an nkey seed (even mistyped), PEM private-key
-  armour, a creds file, or a JWK with private members. That is refused, without being
-  shown, with a reminder that it is now in your shell history.
+  like private key material: an nkey seed (even mistyped, or run into
+  other text as in `SEED=SU…`), PEM private-key armour, a creds file, a JWK
+  with private members, or base64 of a DER private key. That is refused
+  without being shown, wherever it is typed (an operand or any option's
+  value), with a reminder that it is now in your shell history. A word that
+  `jwt` does not know (a sub-command, help topic, role or algorithm) is
+  echoed only if it is a plain word, not a pasted token or key.
 - **Values read from a file, an environment variable or stdin are never
   echoed** if they could be secret. Errors about a malformed key or secret
   give a position, not the offending bytes.
@@ -115,8 +120,14 @@ How `jwt` treats secrets in its messages:
   `--show-private` is given. It takes only a JWK Set; for one key, use
   `jwk public`.
 - HMAC keys have no thumbprint: it would be an unsalted hash of the secret.
-- URLs with a user name or password are refused.
+- URLs with a user name or password are refused. A URL or file name that
+  looks like `user:pass@host` is not shown in messages.
 - `--out` files are created mode 0600, and never overwrite a file.
+- `sign` refuses a payload or `--header-file` that holds private key
+  material (a private JWK at any depth, a seed, a creds file, PEM private
+  key armour), since a token is made to be passed around. If that really is
+  what you want, for a test, `--dangerous-embed-private` allows it, with a
+  warning.
 
 `jwt help secrets` gives these rules in brief.
 
@@ -331,6 +342,9 @@ The payload comes from a file or stdin, and is signed exactly as given.
     secret.
   - `typ` defaults to `JWT`.
   - `--header-file` adds more members.
+- **No private keys in tokens.** A payload or header file that holds private
+  key material is refused (exit 7) unless `--dangerous-embed-private` is
+  given.
 - **Signing behaviour.**
   - ML-DSA signing is hedged by default; `--deterministic` gives
     reproducible output. The tests reproduce the RFC 9964 and RFC 8037

@@ -69,14 +69,20 @@ func (f *Fetcher) checkURL(u string) error {
 	if p.User != nil {
 		return errors.New("refusing a URL with a user name or password (not shown)")
 	}
+	// Without a scheme, "user:pass@host" parses as scheme "user", so a URL
+	// with an @ in it is not shown in these messages.
+	shown := fmt.Sprintf("%q", u)
+	if strings.Contains(u, "@") {
+		shown = "(not shown: it has an @ in it)"
+	}
 	switch {
 	case p.Scheme == "https":
 	case p.Scheme == "http" && f.AllowHTTP:
 	default:
-		return fmt.Errorf("refusing non-https URL %q (use --insecure-http to allow http)", u)
+		return fmt.Errorf("refusing non-https URL %s (use --insecure-http to allow http)", shown)
 	}
 	if p.Host == "" {
-		return fmt.Errorf("URL %q has no host", u)
+		return fmt.Errorf("URL %s has no host", shown)
 	}
 	return nil
 }

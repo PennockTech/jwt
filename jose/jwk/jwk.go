@@ -43,18 +43,16 @@ type Key struct {
 }
 
 // Format shows k's Label for every verb, never its key material: a Go
-// private key printed with %v shows its private numbers.
-func (k *Key) Format(f fmt.State, _ rune) {
-	if k == nil {
-		fmt.Fprint(f, "jwk.Key(nil)")
-		return
-	}
+// private key printed with %v shows its private numbers.  It has a value
+// receiver so that it guards a Key value too, not only a *Key (fmt prints
+// a nil *Key as <nil>).
+func (k Key) Format(f fmt.State, _ rune) {
 	fmt.Fprintf(f, "jwk.Key{%s}", k.Label())
 }
 
 // MarshalJSON refuses: use Marshal, which leaves out private material
-// unless asked.
-func (k *Key) MarshalJSON() ([]byte, error) {
+// unless asked.  A value receiver, as for Format.
+func (k Key) MarshalJSON() ([]byte, error) {
 	return nil, errors.New("jwk.Key is not serialized directly; use jwk.Marshal")
 }
 

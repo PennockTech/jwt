@@ -50,7 +50,7 @@ func nkeyRole(name string) (nkeys.PrefixByte, error) {
 	if p, ok := nkeyRoles[strings.ToLower(name)]; ok {
 		return p, nil
 	}
-	return 0, fmt.Errorf("unknown role %q (want operator, account, user, server, cluster or curve)", name)
+	return 0, fmt.Errorf("unknown role %s (want operator, account, user, server, cluster or curve)", shown(name))
 }
 
 // nkeyAlgs are the nkey algorithms this tool knows.
@@ -63,7 +63,7 @@ func nkeyAlg(name string) (nkeys.Alg, error) {
 			return a, nil
 		}
 	}
-	return nkeys.AlgUnknown, fmt.Errorf("unknown nkey algorithm %q (want Ed25519, ML-DSA-44, ML-DSA-65 or ML-DSA-87; X25519 or X-Wing+ML-DSA-44 for curve keys)", name)
+	return nkeys.AlgUnknown, fmt.Errorf("unknown nkey algorithm %s (want Ed25519, ML-DSA-44, ML-DSA-65 or ML-DSA-87; X25519 or X-Wing+ML-DSA-44 for curve keys)", shown(name))
 }
 
 func runNKey(env *Env, args []string) int {
@@ -86,6 +86,9 @@ type nkeyItem struct {
 	pub  string
 	id   string
 }
+
+// Format shows only n's public key: n may hold a seed.
+func (n nkeyItem) Format(f fmt.State, _ rune) { fmt.Fprintf(f, "nkeyItem{%s}", n.pub) }
 
 func wipeItems(items []nkeyItem) {
 	for _, it := range items {

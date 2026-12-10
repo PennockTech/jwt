@@ -126,7 +126,7 @@ func runHelp(env *Env, args []string) int {
 		_, _ = io.WriteString(env.Stdout, t.text())
 		return ExitOK
 	}
-	warnf(env, "help: no command or topic %q; see jwt help topics", args[0])
+	warnf(env, "help: no command or topic %s; see jwt help topics", shown(args[0]))
 	return ExitUsage
 }
 

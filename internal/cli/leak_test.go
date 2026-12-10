@@ -6,9 +6,11 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/pem"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -66,18 +68,20 @@ func TestNoSecretLeaks(t *testing.T) {
 		"-----BEGIN USER NKEY SEED-----\n" + string(userSeed) + "\n------END USER NKEY SEED------\n"
 
 	f := map[string]string{
-		"acct.nk":    write("acct.nk", append(acctSeed, '\n')),
-		"pq.nk":      write("pq.nk", append(pqSeed, '\n')),
-		"user.creds": write("user.creds", []byte(creds)),
-		"secret":     write("secret", []byte(hmac)),
-		"oct.jwk":    write("oct.jwk", []byte(`{"kty":"oct","k":"`+b64.EncodeURL([]byte(hmac))+`"}`)),
-		"oct.jwks":   write("oct.jwks", []byte(`{"keys":[{"kty":"oct","k":"`+b64.EncodeURL([]byte(hmac))+`"}]}`)),
-		"ec.jwk":     write("ec.jwk", ecJWK),
-		"ec.jwks":    write("ec.jwks", []byte(`{"keys":[`+string(ecJWK)+`]}`)),
-		"ed.pem":     write("ed.pem", []byte(pemText)),
-		"broken.pem": write("broken.pem", []byte(strings.Replace(pemText, "PRIVATE KEY", "EC PRIVATE KEY", 2))),
-		"broken.jwk": write("broken.jwk", append(ecJWK[:len(ecJWK)-1], []byte(`,"x":"`+b64.EncodeURL(d)+`"}`)...)),
-		"payload":    write("payload", []byte(`{"sub":"x"}`)),
+		"acct.nk":     write("acct.nk", append(acctSeed, '\n')),
+		"pq.nk":       write("pq.nk", append(pqSeed, '\n')),
+		"user.creds":  write("user.creds", []byte(creds)),
+		"secret":      write("secret", []byte(hmac)),
+		"oct.jwk":     write("oct.jwk", []byte(`{"kty":"oct","k":"`+b64.EncodeURL([]byte(hmac))+`"}`)),
+		"oct.jwks":    write("oct.jwks", []byte(`{"keys":[{"kty":"oct","k":"`+b64.EncodeURL([]byte(hmac))+`"}]}`)),
+		"ec.jwk":      write("ec.jwk", ecJWK),
+		"ec.jwks":     write("ec.jwks", []byte(`{"keys":[`+string(ecJWK)+`]}`)),
+		"ed.pem":      write("ed.pem", []byte(pemText)),
+		"broken.pem":  write("broken.pem", []byte(strings.Replace(pemText, "PRIVATE KEY", "EC PRIVATE KEY", 2))),
+		"broken.jwk":  write("broken.jwk", append(ecJWK[:len(ecJWK)-1], []byte(`,"x":"`+b64.EncodeURL(d)+`"}`)...)),
+		"payload":     write("payload", []byte(`{"sub":"x"}`)),
+		"two.nk":      write("two.nk", []byte(string(acctSeed)+"\n"+string(userSeed)+"\n")),
+		"header.json": write("header.json", []byte(`{"jwk":`+string(ecJWK)+`}`)),
 	}
 	hs := runCLI(t, "", false, nil, "sign", "--secret-file", f["secret"], "--alg", "HS256", f["payload"])
 	es := runCLI(t, "", false, nil, "sign", "--key", f["ec.jwk"], f["payload"])
@@ -141,6 +145,18 @@ func TestNoSecretLeaks(t *testing.T) {
 		{"sign", "--key", f["ec.jwk"], "--header-file", f["secret"], f["payload"]},
 		{"sign", "--key", f["ec.jwk"], f["ec.jwk"]},
 		{"base64url", "-d", f["ed.pem"]},
+		// Private material signed into a token: refused.
+		{"sign", "--key", f["ec.jwk"], "--header-file", f["ec.jwk"], f["payload"]},
+		{"sign", "--key", f["ec.jwk"], "--header-file", f["header.json"], f["payload"]},
+		{"sign", "--key", f["ec.jwk"], "--any-payload", f["acct.nk"]},
+		{"sign", "--key", f["ec.jwk"], "--any-payload", f["user.creds"]},
+		{"sign", "--key", f["ec.jwk"], "--any-payload", f["ed.pem"]},
+		{"sign", "--key", f["ec.jwk"], f["oct.jwks"]},
+		// Public output from files that hold private material.
+		{"nkey", "export", "--format", "pem", f["user.creds"]},
+		{"nkey", "export", f["two.nk"]},
+		{"jwk", "thumbprint", f["oct.jwks"]},
+		{"jwk", "convert", "--private", "--format", "pem", f["oct.jwk"]},
 	}
 	// A raw secret typed where the secret's file or variable name belongs:
 	// the likely mistake, so not echoed.  (Typed elsewhere, it looks like
@@ -152,8 +168,15 @@ func TestNoSecretLeaks(t *testing.T) {
 		[]string{"sign", "--secret-file", hmac, f["payload"]},
 		[]string{"decode", "--env", hmac},
 	)
-	// Key material typed where a name belongs: refused, unechoed.
-	for _, s := range []string{string(acctSeed), string(pqSeed), creds, pemText, string(ecJWK)} {
+	// Key material typed where a name or a word belongs: refused, unechoed.
+	derB64 := base64.StdEncoding.EncodeToString(der)
+	secrets = append(secrets, derB64[20:])
+	typed := []string{
+		string(acctSeed), string(pqSeed), creds, pemText, string(ecJWK),
+		derB64, `[{"kty":"oct","k":"` + b64.EncodeURL([]byte(hmac)) + `"}]`,
+		"SEED=" + string(acctSeed), `"` + string(acctSeed) + `",`,
+	}
+	for _, s := range typed {
 		cases = append(cases,
 			[]string{"verify", "--key", s, hsTok},
 			[]string{"verify", "--secret-file", s, hsTok},
@@ -167,8 +190,33 @@ func TestNoSecretLeaks(t *testing.T) {
 			[]string{"jwks", s},
 			[]string{"nkey", "inspect", s},
 			[]string{"sign", "--key", s, f["payload"]},
+			[]string{"sign", "--key", f["ec.jwk"], "--alg", s, f["payload"]},
+			[]string{"sign", "--key", f["ec.jwk"], "--exp", s, f["payload"]},
+			[]string{"sign", "--key", f["ec.jwk"], "--kid", s, f["payload"]},
+			[]string{"verify", "--key=" + s, hsTok},
+			[]string{"verify", "--alg", s, hsTok},
+			[]string{"verify", "--tz", s, hsTok},
+			[]string{"verify", "--issuer", s, hsTok},
+			[]string{"verify", "--" + s, hsTok},
+			[]string{"keygen", "--alg", s},
+			[]string{"keygen", "--alg", "ES256", "--out", s},
+			[]string{"nkey", s},
+			[]string{"nkey", "gen", s},
+			[]string{"nkey", "gen", "user", "--alg", s},
+			[]string{"nkey", "import", "--role", s, f["ec.jwk"]},
+			[]string{"jwk", s},
+			[]string{"help", s},
 		)
 	}
+	// A URL with a password, without its scheme.
+	pw := "alice:leak-password-123@example.com"
+	secrets = append(secrets, "leak-password-123")
+	cases = append(cases,
+		[]string{"jwks", pw},
+		[]string{"verify", "--jwks", pw, hsTok},
+		[]string{"verify", "--issuer", pw, hsTok},
+		[]string{"verify", "--key", pw, hsTok},
+	)
 	for _, args := range cases {
 		for _, tty := range []bool{false, true} {
 			r := runCLI(t, "", tty, env, args...)
@@ -179,17 +227,35 @@ func TestNoSecretLeaks(t *testing.T) {
 	}
 }
 
-// leaked returns a 12-character run of a secret found in out, if any.
+// leaked returns a 12-character run of a secret found in out, if any,
+// either as it is or inside base64 in out: a secret signed into a token
+// is base64url of JSON.
 func leaked(out string, secrets []string) string {
+	texts := []string{out}
+	for _, w := range base64RunRE.FindAllString(out, -1) {
+		w = strings.NewReplacer("+", "-", "/", "_", "=", "").Replace(w)
+		for len(w)%4 == 1 || w != "" {
+			if b, err := base64.RawURLEncoding.DecodeString(w); err == nil {
+				texts = append(texts, string(b))
+				break
+			}
+			w = w[:len(w)-1]
+		}
+	}
 	for _, s := range secrets {
 		for i := 0; i+12 <= len(s); i++ {
-			if w := s[i : i+12]; strings.Contains(out, w) {
-				return w
+			w := s[i : i+12]
+			for _, t := range texts {
+				if strings.Contains(t, w) {
+					return w
+				}
 			}
 		}
 	}
 	return ""
 }
+
+var base64RunRE = regexp.MustCompile(`[A-Za-z0-9_+/-]{16,}={0,2}`)
 
 func shortArgs(args []string) string {
 	out := make([]string, len(args))

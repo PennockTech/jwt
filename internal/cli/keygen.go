@@ -36,6 +36,9 @@ type outKey struct {
 	label         string
 }
 
+// Format shows only o's label: o holds a private key.
+func (o outKey) Format(f fmt.State, _ rune) { fmt.Fprintf(f, "outKey{%s}", o.label) }
+
 // encodeKeys writes keys in format, private or public: PEM blocks one
 // after another, one JWK, or a JWK Set of several.  The caller clears the
 // result.
@@ -106,7 +109,7 @@ func runKeygen(env *Env, args []string) int {
 	}
 	a, ok := alg.Lookup(algName)
 	if !ok || !a.CanSign() {
-		return fs.failf(ExitUsage, "cannot make keys for %q (one of: %s)", algName, strings.Join(signingAlgNames(), " "))
+		return fs.failf(ExitUsage, "cannot make keys for %s (one of: %s)", shown(algName), strings.Join(signingAlgNames(), " "))
 	}
 	if a.Family == alg.FamHMAC && (format == "pem" || pubOut != "") {
 		return fs.failf(ExitUsage, "an HMAC secret has no PEM or public form")

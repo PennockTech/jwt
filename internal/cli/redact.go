@@ -1,12 +1,18 @@
 package cli
 
 import (
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"regexp"
+	"strconv"
 	"strings"
+
+	"github.com/nats-io/nkeys"
 
 	"go.pennock.tech/jwt/nats"
 )
@@ -26,23 +32,123 @@ import (
 var jwkPrivateRE = regexp.MustCompile(`"(d|k|p|q|dp|dq|qi|priv)"\s*:`)
 
 // keyLike reports whether s looks like private key material, or holds
-// some: an nkey seed or encoded private key (even with a typo in it), PEM
-// armour for a private key or a seed (as in a NATS creds file), or a JWK
-// with private members.
+// some: an nkey seed or encoded private key (even with a typo in it, or
+// among other text), PEM armour for a private key or a seed (as in a NATS
+// creds file), a JWK with private members (at any depth of a JSON value),
+// or base64 of a DER private key.
 func keyLike(s string) bool {
 	t := strings.TrimSpace(s)
-	if strings.Contains(t, "PRIVATE KEY") || strings.Contains(t, "NKEY SEED") ||
-		strings.HasPrefix(t, "{") && jwkPrivateRE.MatchString(t) {
+	if strings.Contains(t, "PRIVATE KEY") || strings.Contains(t, "NKEY SEED") {
 		return true
 	}
-	// A seed among other words: a creds file pasted with "$(cat …)".
+	if (strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[")) && jsonHoldsPrivateJWK(t) {
+		return true
+	}
+	// A seed among other words: a creds file pasted with "$(cat …)".  A
+	// word with the shape of a seed counts even with a typo in it.
 	for w := range strings.FieldsSeq(t) {
 		if nats.LooksLikeSeed(w) {
 			return true
 		}
 	}
+	// A seed run into other text: SEED=SU… in a config file, or "SU…", in
+	// JSON.  This must be a valid encoding (checksum and all): base64 can
+	// hold runs of the same letters.
+	notBase32 := func(r rune) bool { return (r < 'A' || r > 'Z') && (r < '2' || r > '7') }
+	for w := range strings.FieldsFuncSeq(t, notBase32) {
+		if nats.LooksLikeSeed(w) && nkeys.IsValidEncoding([]byte(w)) {
+			return true
+		}
+	}
+	notBase64 := func(r rune) bool {
+		return (r < 'A' || r > 'Z') && (r < 'a' || r > 'z') && (r < '0' || r > '9') && !strings.ContainsRune("+/=_-", r)
+	}
+	for w := range strings.FieldsFuncSeq(t, notBase64) {
+		if derPrivateKey(w) {
+			return true
+		}
+	}
 	return false
 }
+
+// jsonHoldsPrivateJWK reports whether the JSON text s holds a JWK with
+// private members, at any depth: a JWK, a JWK Set, a header with a "jwk"
+// member.  An object counts as a JWK when it has a private member and a
+// member that only keys have (kty, crv, n, x, pub), so that a JWT claim
+// named "d" or "k" alone is no JWK.  Text that is not valid JSON (a
+// partial paste) is matched by member names alone.
+func jsonHoldsPrivateJWK(s string) bool {
+	var v any
+	if json.Unmarshal([]byte(s), &v) != nil {
+		return jwkPrivateRE.MatchString(s)
+	}
+	var walk func(any) bool
+	walk = func(v any) bool {
+		switch v := v.(type) {
+		case map[string]any:
+			priv, key := false, false
+			for name, m := range v {
+				switch name {
+				case "d", "k", "p", "q", "dp", "dq", "qi", "priv":
+					priv = true
+				case "kty", "crv", "n", "x", "pub":
+					key = true
+				}
+				if walk(m) {
+					return true
+				}
+			}
+			return priv && key
+		case []any:
+			for _, m := range v {
+				if walk(m) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return walk(v)
+}
+
+// derPrivateKey reports whether w is base64 (either alphabet, padded or
+// not) of a DER private key: PKCS #8, SEC 1 or PKCS #1.
+func derPrivateKey(w string) bool {
+	if len(w) < 40 || len(w) > 16<<10 {
+		return false // shorter than any DER private key; longer than RSA-8192's
+	}
+	for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
+		der, err := enc.DecodeString(w)
+		if err != nil {
+			continue
+		}
+		_, e1 := x509.ParsePKCS8PrivateKey(der)
+		_, e2 := x509.ParseECPrivateKey(der)
+		_, e3 := x509.ParsePKCS1PrivateKey(der)
+		clear(der)
+		if e1 == nil || e2 == nil || e3 == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// plainWordRE matches a command-line word that is safe to echo: a name
+// (a sub-command, a role, an algorithm), not a pasted token or key.
+var plainWordRE = regexp.MustCompile(`^[A-Za-z0-9._+-]{1,40}$`)
+
+// shown quotes a command-line word for a message, or says that it is not
+// shown, when it is not a plain word: a pasted token or key.
+func shown(s string) string {
+	if plainWordRE.MatchString(s) && !keyLike(s) {
+		return strconv.Quote(s)
+	}
+	return "(value not shown)"
+}
+
+// userinfoLike reports whether s looks like a URL, perhaps without its
+// scheme, that holds a user name and password: user:pass@host.
+var userinfoLike = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+.-]*://)?[^/@:\s]+:[^/@\s]*@`).MatchString
 
 // errKeyLikeArg reports a command-line value that looks like key material.
 var errKeyLikeArg = errors.New("that looks like private key material, so it is not shown; it is now in your shell history and was visible to ps(1): if it is a real key, replace it.  Give a FILE or - instead")
@@ -58,6 +164,9 @@ func readNamed(env *Env, name string) ([]byte, error) {
 	if err != nil {
 		if pe, ok := errors.AsType[*fs.PathError](err); ok {
 			err = pe.Err
+		}
+		if userinfoLike(name) {
+			return nil, fmt.Errorf("(name not shown: it looks like it holds a password): %w", err)
 		}
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}

@@ -5,6 +5,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/hex"
+	jsonv1 "encoding/json"
 	"encoding/json/v2"
 	"fmt"
 	"math/big"
@@ -33,7 +34,7 @@ func TestKeysDoNotPrint(t *testing.T) {
 		hex.EncodeToString(d), b64.EncodeURL(d), new(big.Int).SetBytes(d).String(),
 		string(secret), hex.EncodeToString(secret), b64.EncodeURL(secret),
 	}
-	for _, v := range []any{k, hk, secret, []any{k, secret}, struct{ K *Key }{k}} {
+	for _, v := range []any{k, *k, hk, *hk, secret, []any{k, secret}, struct{ K *Key }{k}, struct{ K Key }{*k}} {
 		for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%x", "%q", "%d"} {
 			out := fmt.Sprintf(verb, v)
 			for _, f := range forms {
@@ -43,10 +44,16 @@ func TestKeysDoNotPrint(t *testing.T) {
 			}
 		}
 	}
-	for _, v := range []any{k, secret, struct{ S alg.HMACKey }{secret}, map[string]any{"k": k}} {
+	for _, v := range []any{k, *k, secret, struct{ S alg.HMACKey }{secret}, struct{ K Key }{*k}, map[string]any{"k": k}} {
 		if b, err := json.Marshal(v); err == nil {
 			t.Errorf("json.Marshal(%T) succeeded: %s", v, b)
 		}
+		if b, err := jsonv1.Marshal(v); err == nil {
+			t.Errorf("encoding/json Marshal(%T) succeeded: %s", v, b)
+		}
+	}
+	if s := fmt.Sprint((*Key)(nil)); s != "<nil>" {
+		t.Errorf("nil *Key prints %q", s)
 	}
 	if _, err := ThumbprintOf(secret); err == nil {
 		t.Error("ThumbprintOf(HMACKey) succeeded")

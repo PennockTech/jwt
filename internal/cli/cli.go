@@ -94,7 +94,7 @@ func runSubcommand(env *Env, cmd string, args []string, usage string, subs map[s
 		case keyLike(a):
 			warnf(env, "%s: unknown sub-command (value not shown): %v", cmd, errKeyLikeArg)
 		default:
-			warnf(env, "%s: unknown sub-command %q", cmd, a)
+			warnf(env, "%s: unknown sub-command %s", cmd, shown(a))
 		}
 	}
 	fmt.Fprint(env.Stderr, usage)

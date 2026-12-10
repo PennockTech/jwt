@@ -2,6 +2,12 @@ package cli
 
 import (
 	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/base64"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -17,9 +23,10 @@ func TestKeyLikeArguments(t *testing.T) {
 	seed, _ := kp.Seed()
 	// A typo breaks the checksum, so nkeys no longer recognises it.
 	typo := []byte(string(seed))
-	typo[len(typo)-3] ^= 1
-	if typo[len(typo)-3] < 'A' {
-		typo[len(typo)-3] = 'A'
+	if i := len(typo) - 3; typo[i] == 'A' {
+		typo[i] = 'B'
+	} else {
+		typo[i] = 'A'
 	}
 	pem := "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n-----END PRIVATE KEY-----"
 	creds := "-----BEGIN NATS USER JWT-----\neyJ0eXAiOiJKV1QifQ.e30.sig\n------END NATS USER JWT------\n\n-----BEGIN USER NKEY SEED-----\n" + string(seed) + "\n------END USER NKEY SEED------\n"
@@ -146,5 +153,87 @@ func TestSecretInToken(t *testing.T) {
 	r := runCLI(t, "", false, nil, "decode", "--json", tok)
 	if !strings.Contains(r.stderr, "/payload/note: WARNING: this looks like an nkey seed") {
 		t.Errorf("got\n%s", r.stderr)
+	}
+}
+
+// TestKeyLikeForms checks the forms of key material that keyLike knows,
+// and text that must not count: claims named like JWK members, and base64
+// with runs of the same letters.
+func TestKeyLikeForms(t *testing.T) {
+	kp, _ := nkeys.CreateAccount()
+	seed, _ := kp.Seed()
+	_, edPriv, _ := ed25519.GenerateKey(rand.Reader)
+	der, _ := x509.MarshalPKCS8PrivateKey(edPriv)
+	for _, s := range []string{
+		base64.StdEncoding.EncodeToString(der),
+		base64.RawURLEncoding.EncodeToString(der),
+		`[{"kty":"oct","k":"c2VjcmV0"}]`,
+		`{"keys":[{"kty":"OKP","crv":"Ed25519","x":"AA","d":"AA"}]}`,
+		`{"typ":"JWT","jwk":{"kty":"EC","crv":"P-256","x":"AA","y":"AA","d":"AA"}}`,
+		`{"d":"AA","crv":"P-256"`, // a partial paste
+		"SEED=" + string(seed),
+		`{"seed":"` + string(seed) + `"}`,
+	} {
+		if !keyLike(s) {
+			t.Errorf("keyLike(%.40q) = false", s)
+		}
+	}
+	for _, s := range []string{
+		`{"sub":"x","d":"2026-12-10","k":1,"p":[1,2]}`,
+		`{"keys":[{"kty":"EC","crv":"P-256","x":"AA","y":"AA"}]}`,
+		"eyJhbGciOiJFUzI1NiJ9.e30.P7" + strings.Repeat("A", 60),
+		base64.StdEncoding.EncodeToString(make([]byte, 64)),
+		"alice@example.com",
+	} {
+		if keyLike(s) {
+			t.Errorf("keyLike(%.40q) = true", s)
+		}
+	}
+}
+
+// TestShown checks which command-line words are echoed.
+func TestShown(t *testing.T) {
+	for in, want := range map[string]string{
+		"ES256":                           `"ES256"`,
+		"frob":                            `"frob"`,
+		"a b":                             "(value not shown)",
+		"x.y.z" + strings.Repeat("A", 50): "(value not shown)",
+		"":                                "(value not shown)",
+	} {
+		if got := shown(in); got != want {
+			t.Errorf("shown(%.20q) = %s, want %s", in, got, want)
+		}
+	}
+	if !userinfoLike("alice:pw@host") || !userinfoLike("https://a:b@h/") || userinfoLike("https://h/a:b@c") || userinfoLike("alice@example.com") {
+		t.Error("userinfoLike")
+	}
+}
+
+// TestSignRefusesPrivateMaterial checks that sign will not publish a key
+// in a token unless --dangerous-embed-private asks it to.
+func TestSignRefusesPrivateMaterial(t *testing.T) {
+	dir := t.TempDir()
+	kg := runCLI(t, "", false, nil, "keygen", "--alg", "ES256")
+	key, claims := filepath.Join(dir, "k.jwk"), filepath.Join(dir, "c.json")
+	if kg.code != ExitOK || os.WriteFile(key, []byte(kg.stdout), 0o600) != nil ||
+		os.WriteFile(claims, []byte(`{"sub":"x","d":"not a key"}`), 0o600) != nil {
+		t.Fatal(kg.stderr)
+	}
+	for _, args := range [][]string{
+		{"sign", "-k", key, key},
+		{"sign", "-k", key, "--header-file", key, claims},
+		{"sign", "-k", key, "--any-payload", key},
+	} {
+		r := runCLI(t, "", false, nil, args...)
+		if r.code != ExitPolicy || !strings.Contains(r.stderr, "--dangerous-embed-private") || r.stdout != "" {
+			t.Errorf("%v: got %d\n%s", args[3:], r.code, r.stderr)
+		}
+		r = runCLI(t, "", false, nil, append(args, "--dangerous-embed-private")...)
+		if r.code != ExitOK || !strings.Contains(r.stderr, "WARNING") || r.stdout == "" {
+			t.Errorf("%v --dangerous-embed-private: got %d\n%s", args[3:], r.code, r.stderr)
+		}
+	}
+	if r := runCLI(t, "", false, nil, "sign", "-k", key, claims); r.code != ExitOK {
+		t.Errorf("claims with a \"d\" member: got %d\n%s", r.code, r.stderr)
 	}
 }

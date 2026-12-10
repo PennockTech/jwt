@@ -216,6 +216,19 @@ func (m *mldsaOpts) context() (string, error) {
 	return nats.MLDSAContext, nil
 }
 
+// refuseEmbedded refuses to sign data (a payload or header) that holds
+// private key material, unless allowed: the token would publish the key.
+func refuseEmbedded(fs *optSet, what string, data []byte, allowed bool) int {
+	if !keyLike(string(data)) {
+		return ExitOK
+	}
+	if !allowed {
+		return fs.failf(ExitPolicy, "%s: it looks like it holds private key material, which the token would publish (use --dangerous-embed-private if that is what you want)", what)
+	}
+	fs.warnf("WARNING: %s: the token holds private key material (--dangerous-embed-private)", what)
+	return ExitOK
+}
+
 func runSign(env *Env, args []string) int {
 	fs := newFlags(env, "sign", "--key FILE|--secret-file FILE|--secret-env VAR [options] [PAYLOAD-FILE|-]\n\n"+
 		"Signs the payload (a JSON object; default stdin) and prints the compact token.")
@@ -229,7 +242,7 @@ func runSign(env *Env, args []string) int {
 		exp, nbf              whenFlag
 		deterministic         bool
 		allowWeak, anyPayload bool
-		compact               bool
+		compact, embedPrivate bool
 	)
 	ko.register(fs)
 	fs.StringVar(&algName, "alg", "", "signing `ALG` (default: the key's JWK alg, else the natural choice for the key type)")
@@ -246,6 +259,7 @@ func runSign(env *Env, args []string) int {
 	fs.BoolVar(&allowWeak, "allow-weak-crypto", false, "sign with a key below the minimum strength")
 	fs.BoolVar(&anyPayload, "any-payload", false, "sign the input bytes exactly, even if not a JSON object")
 	fs.BoolVar(&compact, "compact", false, "minify the JSON payload before signing")
+	fs.BoolVar(&embedPrivate, "dangerous-embed-private", false, "sign a payload or header that holds private key material (refused by default: tokens get passed around)")
 	pos, err := fs.parse(args)
 	if err != nil {
 		return usageExit(err)
@@ -272,6 +286,9 @@ func runSign(env *Env, args []string) int {
 	payload, _, err := readInput(env, name)
 	if err != nil {
 		return fs.failf(exitCode(err, ExitParse), "payload: %v", err)
+	}
+	if rc := refuseEmbedded(fs, "payload", payload, embedPrivate); rc != ExitOK {
+		return rc
 	}
 	if !anyPayload {
 		payload = bytes.TrimSpace(payload)
@@ -331,7 +348,7 @@ func runSign(env *Env, args []string) int {
 	case algName != "":
 		var ok bool
 		if a, ok = alg.Lookup(algName); !ok {
-			return fs.failf(ExitUsage, "unknown algorithm %q (known: %s)", algName, strings.Join(alg.Names(), " "))
+			return fs.failf(ExitUsage, "unknown algorithm %s (known: %s)", shown(algName), strings.Join(alg.Names(), " "))
 		}
 	case key.Alg != "":
 		var ok bool
@@ -379,6 +396,9 @@ func runSign(env *Env, args []string) int {
 	if headerFile != "" {
 		if extra, err = readNamed(env, headerFile); err != nil {
 			return fs.failf(exitCode(err, ExitParse), "--header-file %v", err)
+		}
+		if rc := refuseEmbedded(fs, "--header-file", extra, embedPrivate); rc != ExitOK {
+			return rc
 		}
 	}
 	header, err := buildHeader(a.Name, kid, typ, extra)
