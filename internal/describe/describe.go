@@ -196,6 +196,22 @@ type HeaderContext struct {
 	JWE bool
 }
 
+// knownTyps explains typ values (RFC 8725 §3.11 explicit typing).
+var knownTyps = map[string]string{
+	"at+jwt":                    "an OAuth access token (RFC 9068)",
+	"logout+jwt":                "an OpenID Connect Back-Channel Logout token",
+	"secevent+jwt":              "a Security Event Token (RFC 8417)",
+	"oauth-authz-req+jwt":       "an OAuth authorization request object (RFC 9101)",
+	"dpop+jwt":                  "a DPoP proof (RFC 9449): binds a request to a key, not a bearer token",
+	"token-introspection+jwt":   "a JWT token introspection response (RFC 9701)",
+	"client-authentication+jwt": "an OAuth client authentication assertion",
+	"vc+sd-jwt":                 "an SD-JWT verifiable credential (older typ; now dc+sd-jwt); disclosures are not decoded",
+	"dc+sd-jwt":                 "an SD-JWT verifiable credential; disclosures are not decoded",
+	"kb+jwt":                    "an SD-JWT key binding JWT",
+	"sd+jwt":                    "an SD-JWT; disclosures are not decoded",
+	"entity-statement+jwt":      "an OpenID Federation entity statement",
+}
+
 // jweAlgs are the JWE key management algorithms (RFC 7518 §4, RFC 8037 §3.2).
 var jweAlgs = map[string]string{
 	"RSA1_5":             "RSAES-PKCS1-v1_5; RFC 8725 §3.2 advises against it",
@@ -264,6 +280,13 @@ func Header(times Patterns, c Clock, hc HeaderContext) jsonc.Annotator {
 		case "kid":
 			if hc.MatchedKey != "" {
 				return []string{"verified with " + hc.MatchedKey}
+			}
+		case "typ":
+			var typ string
+			if json.Unmarshal(raw, &typ) == nil {
+				if n, ok := knownTyps[strings.ToLower(strings.TrimPrefix(strings.ToLower(typ), "application/"))]; ok {
+					return []string{n}
+				}
 			}
 		case "b64":
 			if string(raw) == "false" {

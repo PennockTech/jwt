@@ -12,6 +12,7 @@ import (
 
 	"go.pennock.tech/jwt/internal/describe"
 	"go.pennock.tech/jwt/internal/jsonc"
+	"go.pennock.tech/jwt/internal/profile"
 	"go.pennock.tech/jwt/internal/safetext"
 	"go.pennock.tech/jwt/jose/jws"
 	"go.pennock.tech/jwt/nats"
@@ -224,6 +225,15 @@ func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 	if isNATS {
 		payloadTimes = append(payloadTimes, describe.NATSTimes...)
 	}
+	var profiles []*profile.Profile
+	if !t.JWE {
+		profiles = profile.Detect(t.Header.Typ, t.Header.Alg, t.PayloadBytes)
+	}
+	for _, pr := range profiles {
+		leading = append(leading, "looks like: "+pr.Name+" (by its contents; says nothing about who signed it)")
+		leading = append(leading, pr.Notes...)
+		payloadTimes = append(payloadTimes, pr.Times...)
+	}
 	v.header.UnknownCrit = jws.UnknownCrit(&t.Header)
 	v.header.EmbeddedJWK = t.Header.JWK
 	v.header.X5C = t.Header.X5C
@@ -235,6 +245,15 @@ func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 		times := baseClaims
 		baseClaims = func(path jsonc.Path, raw jsontext.Value) []string {
 			return append(times(path, raw), nats.Annotate(path, raw)...)
+		}
+	}
+	for _, pr := range profiles {
+		if pr.Claims == nil {
+			continue
+		}
+		prev, ann := baseClaims, pr.Claims
+		baseClaims = func(path jsonc.Path, raw jsontext.Value) []string {
+			return append(prev(path, raw), ann(path, raw)...)
 		}
 	}
 	baseClaims = withSecretWarning(baseClaims)
