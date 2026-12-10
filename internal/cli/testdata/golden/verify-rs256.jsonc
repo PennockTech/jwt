@@ -1,5 +1,5 @@
 // signature VERIFIED: alg RS256 with thumbprint IsUn6_e04MaShXFIISMp4kG62LWzMIPy_MvSA5pJgX8 RSA-2048 public key from CORPUS/rfc7515/a2-rs256.pub.jwk
-// strength: classical-112
+// strength: quantum-vulnerable: RSA-2048
 // claims INVALID: 1 problem(s)
 // INVALID: /payload/exp: EXPIRED at 2011-03-22T18:43:00Z
 // JOSE header

@@ -5,6 +5,6 @@
 
 ==== stderr ====
 jwt: signature VERIFIED: alg EdDSA with thumbprint kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k Ed25519 public key from CORPUS/rfc8037/a2-ed25519.pub.jwk
-jwt: strength: classical-128
+jwt: strength: quantum-vulnerable: Ed25519 elliptic curve
 jwt: WARNING: NO CLAIMS CHECKED: the payload is not a JSON object, so this is a JWS but not a JWT
 jwt: /header/alg: DEPRECATED: deprecated by RFC 9864; prefer Ed25519 or Ed448

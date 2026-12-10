@@ -17,7 +17,7 @@ human-readable time in a comment; the number itself is never changed.
 
 ```jsonc
 // signature VERIFIED: alg ML-DSA-65 with kid="Suiu29…" ML-DSA-65 public key from key.jwk
-// strength: post-quantum
+// strength: post-quantum: ML-DSA-65, NIST category 3 (FIPS 204)
 // claims OK
 // JOSE header
 {
@@ -221,8 +221,17 @@ HMAC keys with `--key`, `--secret-file` or `--secret-env`.
   - `b64: false` (RFC 7797) is unsupported.
 - **Minimum strength.** Weak keys are refused unless `--allow-weak-crypto` is
   given. Today that means RSA under 2048 bits, and HMAC secrets shorter than
-  their hash. P-256, secp256k1 and Ed25519 are acceptable for now, but are
-  tagged so that they can be reclassified with a one-line change.
+  their hash. RSA-2048 and the 256-bit curves (P-256, secp256k1, Ed25519)
+  are acceptable for now, but are tagged so that they can be reclassified
+  with a one-line change.
+- **The `strength:` line states no bit-security figure.** Such figures for
+  asymmetric algorithms depend on the best known attack, and those improve:
+  the long-assumed n/2-bit estimate for elliptic curves is now in doubt. The
+  line says instead what does not date: `quantum-vulnerable` (RSA and
+  elliptic curves, which a large quantum computer breaks), `post-quantum`
+  with the NIST category that FIPS 204 or 205 assigns, or `symmetric`, then
+  the algorithm and its parameters. For example,
+  `quantum-vulnerable: Ed25519 elliptic curve`.
 - **Claims are checked after the signature.**
   - `exp` and `nbf` are checked with `--leeway` (default 0) and
     `--ignore-exp`.

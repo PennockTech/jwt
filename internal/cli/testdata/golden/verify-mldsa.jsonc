@@ -1,5 +1,5 @@
 // signature VERIFIED: alg ML-DSA-87 with kid="tRn1JNIkgMsABVQBlXeDHxAIcclh-2IX0UdDEzPt5XU" ML-DSA-87 public key from CORPUS/rfc9964/ML-DSA-87.pub.jwk
-// strength: post-quantum
+// strength: post-quantum: ML-DSA-87, NIST category 5 (FIPS 204)
 // WARNING: NO CLAIMS CHECKED: the payload is not a JSON object, so this is a JWS but not a JWT
 // JOSE header
 {

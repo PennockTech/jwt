@@ -339,7 +339,7 @@ func verifyOne(t *jws.Token, keys []*jwk.Key, pol jws.Policy, po *policyOpts, co
 	}
 	v.status = append(v.status, "signature VERIFIED: "+what)
 	if res.Strength.Reason != "" || res.Strength.Tier != 0 {
-		v.status = append(v.status, "strength: "+res.Strength.Tier.String())
+		v.status = append(v.status, "strength: "+res.Strength.Summary())
 	}
 	v.status = append(v.status, res.Warnings...)
 	v.headerStatus = res.HeaderWarnings
