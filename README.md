@@ -1,0 +1,270 @@
+# jwt
+
+A command-line tool to decode, verify and sign JSON Web Tokens, with
+current algorithms:
+
+- ML-DSA (RFC 9964)
+- Ed25519 and Ed448 (RFC 9864)
+- ES256K
+- the classical RS, PS, ES and HS families
+- SLH-DSA, from its Internet-Draft
+
+It also reads NATS JWTs.
+
+When stdout is a terminal, its output is JSONC: the JSON exactly as it
+appeared in the token, with `//` comments that explain it. Timestamps get a
+human-readable time in a comment; the number itself is never changed.
+
+```jsonc
+// signature VERIFIED: alg ML-DSA-65 with kid="Suiu29…" ML-DSA-65 public key from key.jwk
+// strength: post-quantum
+// claims OK
+// JOSE header
+{
+  "alg": "ML-DSA-65",  // ML-DSA, RFC 9964
+  "kid": "Suiu29qbfuaBaR4Ats-c6XQBePB_OpAxAwcTR_0KXVM"  // verified with ML-DSA-65 public key from key.jwk
+}
+// JWT claims
+{
+  "iss": "https://issuer.example",
+  "iat": 1765340227,  // 2025-12-10T04:17:07Z (1y ago)
+  "exp": 1796890000,  // 2026-12-10T08:06:40Z (in 2h)
+  "aud": "api"
+}
+```
+
+An expired token's `exp` would instead read
+`// 2011-03-22T18:43:00Z (15y ago) EXPIRED`, and the result would be
+`claims INVALID`.
+
+When stdout is not a terminal, the output is plain JSON (one document for
+the header, then one for the payload, which `jq` reads as a stream), and the
+warnings go to stderr. Use `--jsonc` or `--json` to choose either way.
+
+## Install
+
+The tool needs Go 1.27 or later.
+
+```bash
+go install go.pennock.tech/jwt/cmd/jwt@latest
+```
+
+## Quick start
+
+```bash
+jwt "$TOKEN"                       # decode (never verifies; says so)
+pbpaste | jwt                      # a token on stdin
+jwt @token.txt                     # a token in a file
+jwt --env ACCESS_TOKEN             # a token in an environment variable
+jwt --creds user.creds             # the JWT block of a NATS creds file
+
+jwt verify --key issuer.pem @token.txt
+jwt verify --issuer https://accounts.example.com --aud my-client @id_token
+jwt verify --jwks https://idp.example/jwks.json -q @token && echo good
+jwt verify --secret-file hs.key @token
+
+jwt keygen --alg ML-DSA-65 --out key.jwk --public-out key.pub.jwk
+echo '{"sub":"alice"}' | jwt sign --key key.jwk --iat --exp 1h
+
+jwt jwks show --issuer https://accounts.example.com
+jwt jwk thumbprint key.pub.jwk
+jwt jwk convert --format pem key.pub.jwk
+jwt b64u -d <<< 'eyJhbGciOiJFZDI1NTE5In0'
+```
+
+A bare token argument implies `decode`. With no arguments, `jwt` reads stdin
+unless stdin is a terminal.
+
+**Keep tokens and secrets out of argv where you can.** Other users can read a
+command line with `ps(1)`. Prefer `-` (stdin), `@FILE` or `--env VAR`. HMAC
+secrets are only accepted from `--secret-file` and `--secret-env`.
+
+## Commands
+
+| Command | |
+|---|---|
+| `decode` (`show`) | Show the header and payload, annotated. Never verifies. JWEs show their header only. |
+| `verify` | Check the signature, then the claims. The token is still shown on failure, under the verdict; `-q` shows nothing but errors. |
+| `sign` | Sign a payload from a file or stdin; print the compact token. |
+| `keygen` | Generate a key for any signing algorithm, as a JWK or PEM. |
+| `jwk thumbprint\|public\|convert` | RFC 7638 thumbprints; strip private material; convert between PEM and JWK. |
+| `jwks [show]` | Show a JWK Set from a file, a URL or an issuer, with each key annotated. |
+| `base64url` (`b64u`) | Encode or decode base64url (with `--std`, `--pad` and `--pem` for the other dialects). |
+
+These display options apply to `decode` and `verify`:
+
+- `-H` hides the header.
+- `--envelope` prints one `{"header":…,"payload":…}` object.
+- `--raw` prints the exact decoded bytes.
+- `--tz local|Zone` shows times in another zone.
+- `--time-field /json/pointer` marks more fields as timestamps.
+
+## Verification
+
+### Keys
+
+| Flag | Key source |
+|---|---|
+| `--key FILE` | A JWK, a JWK Set, PEM (public key, private key or certificate) or DER. |
+| `--secret-file FILE`, `--secret-env VAR` | An HMAC secret. Add `--secret-encoding base64\|base64url\|hex` if it is encoded. |
+| `--jwks URL\|FILE` | A JWK Set. |
+| `--issuer URL` | OpenID Connect Discovery, with RFC 8414 as a fallback. The metadata's `issuer` must equal the URL exactly, and the token's `iss` must match it. |
+| `--issuer-from-token` | Discovery driven by the token's own `iss`. This shows only that the issuer named in the token signed it, and the output says so in capitals. |
+| *(nothing)* | Works for NATS JWTs only (see below). |
+
+Fetches are https only (`--insecure-http` overrides) and capped at 1 MiB.
+Responses are cached under the user cache directory (`jwt/`). The cache
+honours Cache-Control, and revalidates with ETag and Last-Modified.
+`--no-cache` bypasses it.
+
+If a token's `kid` is missing from a cached key set, the set is refetched
+once, which handles key rotation.
+
+`jku` and `x5u` are never followed.
+
+### Rules
+
+- **Allowed algorithms come from the key, never from the header.** An RSA key
+  cannot verify `HS256`, `none` is refused (`--allow-none` overrides), and
+  `--alg` can only narrow the set further.
+- **Strict encoding.** base64url must be unpadded and canonical. ECDSA
+  signatures must be raw R‖S of the exact length. Duplicate member names are
+  refused.
+- **Key selection.** Keys are chosen by `kid` (`--kid` overrides). A JWK's
+  `alg`, `use` and `key_ops` are respected.
+- **`crit`.**
+  - Names the tool does not implement are refused (`--ignore-unknown-crit`
+    overrides).
+  - `b64: false` (RFC 7797) is unsupported.
+- **Minimum strength.** Weak keys are refused unless `--allow-weak-crypto` is
+  given. Today that means RSA under 2048 bits, and HMAC secrets shorter than
+  their hash. P-256, secp256k1 and Ed25519 are acceptable for now, but are
+  tagged so that they can be reclassified with a one-line change.
+- **Claims are checked after the signature.**
+  - `exp` and `nbf` are checked with `--leeway` (default 0) and
+    `--ignore-exp`.
+  - `--aud`, `--iss`, `--sub` and `--typ` set expectations (`--typ` follows
+    RFC 9068, e.g. `at+jwt`).
+  - `--require CLAIM` demands a claim's presence.
+- **`--diagnose`.** After a failure, this retries likely mistakes and reports
+  any that would have verified. It never accepts the token. It tries:
+  - the other ML-DSA context;
+  - an HMAC secret without its trailing newline, or decoded from
+    base64/hex;
+  - ignoring the `kid`;
+  - allowing a weak key.
+
+Problems found anywhere appear as comments with a capitalised prefix:
+`WARNING:`, `WEAK:`, `EXPIRED`, `NOT YET VALID`, `DUPLICATE:`, `DEPRECATED:`,
+`DRAFT:`, `INVALID:` and `DIAGNOSIS:`.
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | OK |
+| 1 | (unused: too many things exit 1 for no particular reason) |
+| 2 | Malformed token or input |
+| 3 | The signature did not verify |
+| 4 | The claims are invalid (expired, wrong audience, …) |
+| 5 | No usable key, or loading or fetching a key failed |
+| 6 | Unsupported (JWE, unknown algorithm, …) |
+| 7 | Refused by policy (weak key, unknown `crit`, `none`, draft algorithm) |
+| 64 | Usage error (`EX_USAGE`) |
+| 74 | Writing the output failed (`EX_IOERR`) |
+
+## Signing
+
+The payload comes from a file or stdin, and is signed exactly as given.
+
+- **Payload.** It must be one JSON object, unless `--any-payload` is given.
+  - `--iat`, `--exp DUR|TIME` and `--nbf DUR|TIME` set just those members.
+    Durations look like `1h`, `-5m`, `30d` or `2w`; times are RFC 3339 or
+    epoch seconds.
+  - Other values are left untouched. For example, `1.50` stays `1.50`.
+  - There is deliberately no syntax for building claims.
+- **Header.**
+  - `alg` comes from `--alg`, else the JWK's `alg`, else the natural choice
+    for the key type (`Ed25519`, not the deprecated `EdDSA`).
+  - `kid` comes from the JWK's `kid`, else its RFC 7638 thumbprint. HMAC keys
+    never get a default `kid`, since a thumbprint would be a hash of the
+    secret.
+  - `typ` defaults to `JWT`.
+  - `--header-file` adds more members.
+- **Signing behaviour.**
+  - ML-DSA signing is hedged by default; `--deterministic` gives
+    reproducible output. The tests reproduce the RFC 9964 and RFC 8037
+    tokens byte for byte.
+  - Every token is verified before it is printed.
+
+`keygen` writes new files with mode 0600 and never overwrites an existing
+file.
+
+## Algorithms
+
+| alg | Status |
+|---|---|
+| `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87` | RFC 9964 (key type `AKP`) |
+| `Ed25519`, `Ed448` | RFC 9864 |
+| `ES256`, `ES384`, `ES512` | RFC 7518 |
+| `ES256K` | RFC 8812 |
+| `PS256`, `PS384`, `PS512` | RFC 7518 |
+| `RS256`, `RS384`, `RS512` | RFC 7518 |
+| `HS256`, `HS384`, `HS512` | RFC 7518 |
+| `EdDSA` | Deprecated by RFC 9864; verified, with a warning |
+| `SLH-DSA-SHA2-128s`, `SLH-DSA-SHAKE-128s` | **Draft**: draft-ietf-cose-sphincs-plus-11. Accepted with a `DRAFT:` note; `--no-draft-algs` refuses them. Unlike ML-DSA, `priv` is the full 64-byte key, not a seed. |
+| `ed25519-nkey`, `ed25519` | NATS (v2 and legacy v1). The names are matched case-insensitively. |
+| `none` | Only with `--allow-none` |
+
+JWE tokens are recognised and their header is shown, but they are not
+decrypted.
+
+## NATS
+
+NATS JWTs are recognised by their `nats` claims object. `decode` then
+annotates nkeys (role, algorithm and ID) and NATS timestamps. If a seed or
+private key appears inside a token, it gets a loud warning.
+
+`verify` needs no key source for NATS JWTs:
+
+- **Ed25519 tokens.** The `iss` is itself the public key.
+- **ML-DSA tokens.**
+  - The `iss` is a hash ID, so the full key comes from the token itself: an
+    operator's or account's `public_key`, or an authorization request's
+    `server_id.public_key`.
+  - Otherwise it comes from `--issuer-key NKEY|FILE`.
+  - Either way, the key must hash to `iss`.
+
+This proves who signed a token, not that the signer is trusted: the output
+says so. The identity binding rules of nats-io/jwt v2.9.0 are reported as
+`NATS:` claim failures. `nsc` and nats-server remain authoritative.
+
+**ML-DSA context.** RFC 9964 requires the empty FIPS 204 context. The
+nats-io/jwt v2.9.0 library signs with `"NATS jwt v2"` instead, so by default
+those tokens fail, with a hint. `--nats-mldsa-context` (or the general
+`--mldsa-context STRING`) accepts them. A context is never applied
+implicitly.
+
+## Development
+
+```bash
+go test ./...
+golangci-lint run
+```
+
+`testdata/corpus/` holds test vectors, with their provenance and licences in
+its README:
+
+- the RFC 7515, 7519, 8037 and 9964 examples;
+- the JOSE Cookbook;
+- the SLH-DSA draft's vectors;
+- the nats-io/jwt and nkeys post-quantum vectors.
+
+CI also verifies the corpus, and a token from `jwt sign` for every
+algorithm, with Python's `cryptography` as an independent implementation
+(`testdata/corpus/gen/`).
+
+The GitHub Actions in this repository are pinned by commit hash:
+
+- `pinact run -u --min-age 7` updates them.
+- `zizmor` audits the workflows (CI runs it too).
