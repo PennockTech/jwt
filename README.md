@@ -268,3 +268,10 @@ The GitHub Actions in this repository are pinned by commit hash:
 
 - `pinact run -u --min-age 7` updates them.
 - `zizmor` audits the workflows (CI runs it too).
+
+## Licence
+
+Copyright 2026 Pennock Tech.
+
+Licensed under the [Apache License, Version 2.0](LICENSE). Test vectors under
+`testdata/corpus/` keep their own terms, recorded in that directory's README.
