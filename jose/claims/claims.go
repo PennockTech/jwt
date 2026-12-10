@@ -1,0 +1,189 @@
+// Package claims validates the registered claims of a JWT (RFC 7519 §4.1)
+// against a clock and the caller's expectations.  It is separate from
+// signature verification: a token can be authentic and still unacceptable.
+package claims
+
+import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"fmt"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Expect is what the caller requires of a token.
+type Expect struct {
+	Now    time.Time
+	Leeway time.Duration
+
+	// IgnoreExp skips the exp check (for debugging old tokens).
+	IgnoreExp bool
+
+	// Audience: if non-empty, the token's aud must contain at least one of
+	// these values.
+	Audience []string
+	// Issuer and Subject: if non-empty, must equal iss / sub exactly.
+	Issuer, Subject string
+	// Type: if non-empty, the header typ must match (RFC 7515 §4.1.9:
+	// case-insensitive, "application/" prefix optional).
+	Type string
+	// Require lists claim names that must be present.
+	Require []string
+}
+
+// Failure is one claim that is not acceptable.
+type Failure struct {
+	// Pointer locates the offending member, eg "/payload/exp" or
+	// "/header/typ"; just "/payload" for problems with the whole set.
+	Pointer string
+	Msg     string
+}
+
+func (f Failure) String() string { return f.Pointer + ": " + f.Msg }
+
+// Validate checks the claims in payload (and the header's typ) against e.
+// A payload that is not a JSON object passes only when nothing is
+// expected of it.
+func Validate(headerTyp string, payload []byte, e Expect) []Failure {
+	var out []Failure
+	add := func(ptr, format string, args ...any) {
+		out = append(out, Failure{Pointer: ptr, Msg: fmt.Sprintf(format, args...)})
+	}
+
+	if e.Type != "" && normType(headerTyp) != normType(e.Type) {
+		if headerTyp == "" {
+			add("/header", "typ is absent; expected %q", e.Type)
+		} else {
+			add("/header/typ", "typ is %q; expected %q", headerTyp, e.Type)
+		}
+	}
+
+	expectsClaims := len(e.Audience) > 0 || e.Issuer != "" || e.Subject != "" || len(e.Require) > 0
+	v := jsontext.Value(payload)
+	if !v.IsValid(jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true)) || v.Kind() != '{' {
+		if expectsClaims {
+			add("/payload", "payload is not a JSON object, so has no claims")
+		}
+		return out
+	}
+	// Default json/v2 options reject duplicate names and invalid UTF-8:
+	// parsers that disagree about which duplicate wins are an attack.
+	var m map[string]jsontext.Value
+	if err := json.Unmarshal(payload, &m); err != nil {
+		add("/payload", "claims set is not acceptable: %v", err)
+		return out
+	}
+
+	for _, name := range e.Require {
+		if _, ok := m[name]; !ok {
+			add("/payload", "required claim %q is absent", name)
+		}
+	}
+
+	now := e.Now
+	if raw, ok := m["exp"]; ok && !e.IgnoreExp {
+		if t, err := NumericDate(raw); err != nil {
+			add("/payload/exp", "%v", err)
+		} else if !now.Before(t.Add(e.Leeway)) {
+			add("/payload/exp", "EXPIRED at %s", t.UTC().Format(time.RFC3339))
+		}
+	}
+	if raw, ok := m["nbf"]; ok {
+		if t, err := NumericDate(raw); err != nil {
+			add("/payload/nbf", "%v", err)
+		} else if now.Add(e.Leeway).Before(t) {
+			add("/payload/nbf", "NOT YET VALID until %s", t.UTC().Format(time.RFC3339))
+		}
+	}
+	if raw, ok := m["iat"]; ok {
+		if _, err := NumericDate(raw); err != nil {
+			add("/payload/iat", "%v", err)
+		}
+	}
+
+	if len(e.Audience) > 0 {
+		auds, err := audience(m["aud"])
+		switch {
+		case err != nil:
+			add("/payload/aud", "%v", err)
+		case auds == nil:
+			add("/payload", "aud is absent; expected %s", quoteList(e.Audience))
+		case !slices.ContainsFunc(auds, func(a string) bool { return slices.Contains(e.Audience, a) }):
+			add("/payload/aud", "AUDIENCE MISMATCH: expected %s", quoteList(e.Audience))
+		}
+	}
+	checkString := func(name, want string) {
+		if want == "" {
+			return
+		}
+		raw, ok := m[name]
+		if !ok {
+			add("/payload", "%s is absent; expected %q", name, want)
+			return
+		}
+		var got string
+		if json.Unmarshal(raw, &got) != nil {
+			add("/payload/"+name, "%s is not a string", name)
+			return
+		}
+		if got != want {
+			add("/payload/"+name, "%s MISMATCH: expected %q", strings.ToUpper(name), want)
+		}
+	}
+	checkString("iss", e.Issuer)
+	checkString("sub", e.Subject)
+	return out
+}
+
+// NumericDate parses a JSON NumericDate (RFC 7519 §2): seconds since the
+// epoch, possibly non-integer.
+func NumericDate(raw jsontext.Value) (time.Time, error) {
+	if raw.Kind() != '0' {
+		return time.Time{}, fmt.Errorf("not a NumericDate: a JSON number is required")
+	}
+	f, err := strconv.ParseFloat(string(raw), 64)
+	if err != nil || math.IsInf(f, 0) || math.IsNaN(f) || f < 0 || f > 253402300799 {
+		return time.Time{}, fmt.Errorf("not a plausible NumericDate: %s", raw)
+	}
+	whole, frac := math.Modf(f)
+	return time.Unix(int64(whole), int64(frac*1e9)), nil
+}
+
+// audience decodes aud, which is a string or an array of strings.  It
+// returns nil, nil when aud is absent.
+func audience(raw jsontext.Value) ([]string, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	var one string
+	if json.Unmarshal(raw, &one) == nil {
+		return []string{one}, nil
+	}
+	var many []string
+	if json.Unmarshal(raw, &many) == nil {
+		if many == nil {
+			many = []string{}
+		}
+		return many, nil
+	}
+	return nil, fmt.Errorf("aud must be a string or an array of strings")
+}
+
+func normType(t string) string {
+	t = strings.ToLower(strings.TrimSpace(t))
+	return strings.TrimPrefix(t, "application/")
+}
+
+func quoteList(ss []string) string {
+	q := make([]string, len(ss))
+	for i, s := range ss {
+		q[i] = strconv.Quote(s)
+	}
+	if len(q) == 1 {
+		return q[0]
+	}
+	return "one of " + strings.Join(q, ", ")
+}

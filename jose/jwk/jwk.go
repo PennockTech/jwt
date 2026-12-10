@@ -42,6 +42,28 @@ type Key struct {
 	Source string
 }
 
+// Label describes k for messages: kid, type and size, and source.
+func (k *Key) Label() string {
+	var parts []string
+	if k.KID != "" {
+		parts = append(parts, fmt.Sprintf("kid=%q", k.KID))
+	} else if k.Thumbprint != "" && k.KTY != "oct" {
+		// An oct thumbprint is a hash of the secret: never shown.
+		parts = append(parts, "thumbprint "+k.Thumbprint)
+	}
+	parts = append(parts, k.Describe())
+	return strings.Join(parts, " ")
+}
+
+// Describe is Label without the kid or thumbprint: type, size and source.
+func (k *Key) Describe() string {
+	d := alg.Describe(k.Key)
+	if k.Source != "" {
+		d += " from " + k.Source
+	}
+	return d
+}
+
 // Public returns a copy of k holding only the public key.
 func (k *Key) Public() *Key {
 	c := *k

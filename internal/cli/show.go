@@ -75,9 +75,29 @@ type view struct {
 	leading []string // summary comments (JSONC) / stderr lines (plain)
 	header  describe.HeaderContext
 	clock   describe.Clock
+	// status lines (eg the verification result) are leading comments in
+	// JSONC and always go to stderr in plain-JSON mode.
+	status []string
+	// extra comments for members, keyed by JSON Pointer from the envelope
+	// root ("/header/typ", "/payload/aud").
+	extra map[string][]string
 }
 
-var warningRE = regexp.MustCompile(`\b(WARNING|WEAK|DUPLICATE|DEPRECATED|DRAFT):|\b(EXPIRED|NOT YET VALID)\b`)
+// withExtra adds v.extra's comments for the document under prefix.
+func (v *view) withExtra(a jsonc.Annotator, prefix string) jsonc.Annotator {
+	if len(v.extra) == 0 {
+		return a
+	}
+	return func(path jsonc.Path, raw jsontext.Value) []string {
+		out := a(path, raw)
+		if len(path) > 0 {
+			out = append(out, v.extra[prefix+path.Pointer()]...)
+		}
+		return out
+	}
+}
+
+var warningRE = regexp.MustCompile(`\b(WARNING|WEAK|DUPLICATE|DEPRECATED|DRAFT|INVALID|DIAGNOSIS):|\b(EXPIRED|NOT YET VALID)\b`)
 
 // isWarning reports whether a comment is a warning (vs information).
 func isWarning(s string) bool { return warningRE.MatchString(s) }
@@ -112,6 +132,15 @@ func hasNATS(payload []byte) bool {
 // show renders one parsed token.
 func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 	w := env.Stdout
+	if d.raw || !d.comments {
+		for _, l := range v.status {
+			if v.label != "" {
+				warnf(env, "%s: %s", v.label, l)
+			} else {
+				warnf(env, "%s", l)
+			}
+		}
+	}
 	if d.raw {
 		if !d.noHeader {
 			w.Write(append(append([]byte(nil), t.HeaderBytes...), '\n'))
@@ -122,6 +151,9 @@ func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 		return nil
 	}
 	leading := append([]string(nil), v.leading...)
+	if d.comments {
+		leading = append(leading, v.status...)
+	}
 	for _, p := range t.Problems {
 		leading = append(leading, "WARNING: "+p.String())
 	}
@@ -134,8 +166,8 @@ func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 	v.header.EmbeddedJWK = t.Header.JWK
 	v.header.X5C = t.Header.X5C
 	v.header.JWE = t.JWE
-	headerAnn := describe.Header(describe.DefaultHeaderTimes, v.clock, v.header)
-	claimsAnn := describe.Claims(payloadTimes, v.clock)
+	headerAnn := v.withExtra(describe.Header(describe.DefaultHeaderTimes, v.clock, v.header), "/header")
+	claimsAnn := v.withExtra(describe.Claims(payloadTimes, v.clock), "/payload")
 
 	headerDoc, headerNote := t.HeaderBytes, ""
 	if !validJSON(headerDoc) {

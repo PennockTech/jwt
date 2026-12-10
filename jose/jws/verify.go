@@ -200,17 +200,7 @@ func Verify(t *Token, keys []*jwk.Key, p Policy) (*Result, error) {
 	return nil, &Error{Kind: KindSignature, Err: fmt.Errorf("signature did not verify with any candidate key:\n  %s", strings.Join(res.Rejected, "\n  "))}
 }
 
-func label(k *jwk.Key) string {
-	var parts []string
-	if k.KID != "" {
-		parts = append(parts, fmt.Sprintf("kid=%q", k.KID))
-	}
-	parts = append(parts, alg.Describe(k.Key))
-	if k.Source != "" {
-		parts = append(parts, "from "+k.Source)
-	}
-	return strings.Join(parts, " ")
-}
+func label(k *jwk.Key) string { return k.Label() }
 
 // selectByKID returns keys whose kid matches, else keys with no kid.  With
 // no kid to match, every key is a candidate.

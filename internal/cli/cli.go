@@ -54,6 +54,7 @@ type command struct {
 func commands() []command {
 	return []command{
 		{name: "decode", aliases: []string{"show"}, summary: "show a token's header and claims (never verifies)", run: runDecode},
+		{name: "verify", summary: "verify a token's signature and claims", run: runVerify},
 		{name: "base64url", aliases: []string{"b64u"}, summary: "base64url (or base64/PEM) encode and decode", run: runBase64},
 		{name: "version", summary: "show version", run: runVersion},
 		{name: "help", summary: "show help", run: runHelp},

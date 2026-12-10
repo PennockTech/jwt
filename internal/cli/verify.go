@@ -1,0 +1,367 @@
+package cli
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"strings"
+	"time"
+
+	"go.pennock.tech/jwt/internal/describe"
+	"go.pennock.tech/jwt/jose/alg"
+	"go.pennock.tech/jwt/jose/claims"
+	"go.pennock.tech/jwt/jose/jwk"
+	"go.pennock.tech/jwt/jose/jws"
+)
+
+// natsMLDSAContext is the FIPS 204 context string that nats-io/jwt v2.9.0
+// uses for ML-DSA JWTs.  RFC 9964 requires the empty context, so this is
+// only ever used when asked for.
+const natsMLDSAContext = "NATS jwt v2"
+
+// policyOpts are the verification policy flags.
+type policyOpts struct {
+	algs              stringList
+	kid               string
+	allowNone         bool
+	allowWeak         bool
+	ignoreUnknownCrit bool
+	noDraftAlgs       bool
+	mldsaContext      string
+	natsContext       bool
+	diagnose          bool
+}
+
+func (p *policyOpts) register(fs *flag.FlagSet) {
+	fs.Var(&p.algs, "alg", "accept only this `ALG` (repeatable or comma-separated); never widens what the key allows")
+	fs.StringVar(&p.kid, "kid", "", "select keys by this `KID` instead of the header's kid")
+	fs.BoolVar(&p.allowNone, "allow-none", false, `accept unsigned tokens (alg "none")`)
+	fs.BoolVar(&p.allowWeak, "allow-weak-crypto", false, "accept keys below the minimum strength (eg RSA < 2048 bits, short HMAC secrets)")
+	fs.BoolVar(&p.ignoreUnknownCrit, "ignore-unknown-crit", false, `accept "crit" header names this tool does not implement`)
+	fs.BoolVar(&p.noDraftAlgs, "no-draft-algs", false, "refuse algorithms only defined in Internet-Drafts (SLH-DSA)")
+	fs.StringVar(&p.mldsaContext, "mldsa-context", "", "ML-DSA context `STRING` (RFC 9964 requires empty, the default)")
+	fs.BoolVar(&p.natsContext, "nats-mldsa-context", false, fmt.Sprintf("use the ML-DSA context %q that nats-io/jwt uses (not RFC 9964)", natsMLDSAContext))
+	fs.BoolVar(&p.diagnose, "diagnose", false, "on failure, try likely mistakes (ML-DSA context, newline in secret, kid) and report what would have verified")
+}
+
+func (p *policyOpts) policy() (jws.Policy, error) {
+	var algs []string
+	for _, a := range p.algs {
+		for n := range strings.SplitSeq(a, ",") {
+			n = strings.TrimSpace(n)
+			if n == "" {
+				continue
+			}
+			al, ok := alg.Lookup(n)
+			if !ok {
+				return jws.Policy{}, fmt.Errorf("--alg: unknown algorithm %q (known: %s)", n, strings.Join(alg.Names(), " "))
+			}
+			algs = append(algs, al.Name)
+		}
+	}
+	ctx := p.mldsaContext
+	if p.natsContext {
+		if ctx != "" && ctx != natsMLDSAContext {
+			return jws.Policy{}, errors.New("--mldsa-context and --nats-mldsa-context conflict")
+		}
+		ctx = natsMLDSAContext
+	}
+	return jws.Policy{
+		Algs:              algs,
+		KID:               p.kid,
+		AllowNone:         p.allowNone,
+		AllowWeak:         p.allowWeak,
+		IgnoreUnknownCrit: p.ignoreUnknownCrit,
+		NoDraftAlgs:       p.noDraftAlgs,
+		Options:           alg.Options{MLDSAContext: ctx},
+	}, nil
+}
+
+// claimOpts are the claim expectation flags.
+type claimOpts struct {
+	leeway    time.Duration
+	ignoreExp bool
+	aud       stringList
+	iss, sub  string
+	typ       string
+	require   stringList
+}
+
+func (c *claimOpts) register(fs *flag.FlagSet) {
+	fs.DurationVar(&c.leeway, "leeway", 0, "clock skew allowance for exp and nbf, eg 30s")
+	fs.BoolVar(&c.ignoreExp, "ignore-exp", false, "do not fail expired tokens (debugging)")
+	fs.Var(&c.aud, "aud", "require aud to contain `AUD` (repeatable: any one suffices)")
+	fs.StringVar(&c.iss, "iss", "", "require iss to equal `ISS`")
+	fs.StringVar(&c.sub, "sub", "", "require sub to equal `SUB`")
+	fs.StringVar(&c.typ, "typ", "", `require the header typ, eg "at+jwt" (RFC 9068)`)
+	fs.Var(&c.require, "require", "require `CLAIM` to be present (repeatable)")
+}
+
+func (c *claimOpts) expect(now time.Time) claims.Expect {
+	return claims.Expect{
+		Now: now, Leeway: c.leeway, IgnoreExp: c.ignoreExp,
+		Audience: c.aud, Issuer: c.iss, Subject: c.sub, Type: c.typ, Require: c.require,
+	}
+}
+
+func exitFor(k jws.ErrKind) int {
+	switch k {
+	case jws.KindParse:
+		return ExitParse
+	case jws.KindSignature:
+		return ExitSignature
+	case jws.KindKey:
+		return ExitKey
+	case jws.KindUnsupported:
+		return ExitUnsupported
+	case jws.KindPolicy:
+		return ExitPolicy
+	}
+	return ExitSignature
+}
+
+func runVerify(env *Env, args []string) int {
+	fs := newFlags(env, "verify", "--key FILE|--secret-file FILE|--secret-env VAR [options] [TOKEN|-|@FILE ...]")
+	var (
+		in    inputOpts
+		d     displayOpts
+		ko    keyOpts
+		po    policyOpts
+		co    claimOpts
+		quiet bool
+	)
+	in.register(fs)
+	d.register(fs)
+	ko.register(fs)
+	po.register(fs)
+	co.register(fs)
+	fs.BoolVar(&quiet, "q", false, "quiet: no token output; only the exit status and errors on stderr")
+	fs.BoolVar(&quiet, "quiet", false, "same as -q")
+	pos, err := parseArgs(fs, args)
+	if err != nil {
+		return usageExit(err)
+	}
+	if err := d.resolve(env); err != nil {
+		warnf(env, "%v", err)
+		return ExitUsage
+	}
+	pol, err := po.policy()
+	if err != nil {
+		warnf(env, "%v", err)
+		return ExitUsage
+	}
+	if !ko.any() && !pol.AllowNone {
+		warnf(env, "verify: %v", errNoKeys)
+		return ExitUsage
+	}
+	var keys []*jwk.Key
+	if ko.any() {
+		var notes []string
+		keys, notes, err = ko.load(env)
+		for _, n := range notes {
+			if in.verbose || err != nil || len(keys) == 0 {
+				warnf(env, "%s", n)
+			}
+		}
+		if err != nil {
+			warnf(env, "%v", err)
+			return ExitKey
+		}
+	}
+
+	sources := in.gather(env, pos)
+	code, shown := ExitOK, 0
+	for _, src := range sources {
+		if src.err != nil {
+			warnf(env, "%s: %v", src.label, src.err)
+			code = firstFailure(code, ExitParse)
+			continue
+		}
+		t, err := jws.Parse(src.token)
+		if err != nil {
+			warnf(env, "%s: %v", src.label, err)
+			code = firstFailure(code, ExitParse)
+			continue
+		}
+		v := &view{clock: describe.Clock{Now: env.Now(), Loc: d.loc, Leeway: co.leeway}}
+		if len(sources) > 1 {
+			v.label = src.label
+		}
+		rc := verifyOne(t, keys, pol, &po, &co, env.Now(), v, in.verbose)
+		code = firstFailure(code, rc)
+		if quiet {
+			if rc != ExitOK {
+				for _, l := range v.status {
+					if v.label != "" {
+						warnf(env, "%s: %s", v.label, l)
+					} else {
+						warnf(env, "%s", l)
+					}
+				}
+			}
+			continue
+		}
+		if shown > 0 {
+			fmt.Fprintln(env.Stdout)
+		}
+		if v.label != "" {
+			v.leading = []string{v.label}
+		}
+		if err := d.show(env, t, v); err != nil {
+			warnf(env, "%s: %v", src.label, err)
+			code = firstFailure(code, ExitParse)
+			continue
+		}
+		shown++
+	}
+	return code
+}
+
+// verifyOne verifies t, records the outcome in v, and returns the exit code.
+func verifyOne(t *jws.Token, keys []*jwk.Key, pol jws.Policy, po *policyOpts, co *claimOpts, now time.Time, v *view, verbose bool) int {
+	res, err := jws.Verify(t, keys, pol)
+	if err != nil {
+		kind := jws.KindOf(err)
+		lines := strings.Split(err.Error(), "\n")
+		v.status = append(v.status, fmt.Sprintf("signature FAILED (%s): %s", kind, lines[0]))
+		for _, l := range lines[1:] {
+			v.status = append(v.status, "  "+strings.TrimSpace(l))
+		}
+		if po.diagnose {
+			v.status = append(v.status, diagnose(t, keys, pol, kind)...)
+		}
+		return exitFor(kind)
+	}
+
+	what := "alg " + res.Alg.Name
+	if res.Key != nil {
+		what += " with " + res.Key.Label()
+		v.header.MatchedKey = res.Key.Describe()
+	}
+	v.status = append(v.status, "signature VERIFIED: "+what)
+	if res.Strength.Reason != "" || res.Strength.Tier != 0 {
+		v.status = append(v.status, "strength: "+res.Strength.Tier.String())
+	}
+	for _, w := range res.Warnings {
+		// The alg member's own comment already carries these.
+		if strings.HasPrefix(w, "DEPRECATED: alg ") || w == res.Alg.Note {
+			continue
+		}
+		v.status = append(v.status, w)
+	}
+	if verbose {
+		for _, r := range res.Rejected {
+			v.status = append(v.status, "not used: "+r)
+		}
+	}
+
+	fails := claims.Validate(t.Header.Typ, t.PayloadBytes, co.expect(now))
+	if len(fails) == 0 {
+		msg := "claims OK"
+		if co.ignoreExp {
+			msg += " (exp not checked: --ignore-exp)"
+		}
+		v.status = append(v.status, msg)
+		return ExitOK
+	}
+	v.status = append(v.status, fmt.Sprintf("claims INVALID: %d problem(s)", len(fails)))
+	v.extra = map[string][]string{}
+	for _, f := range fails {
+		switch f.Pointer {
+		case "/payload/exp", "/payload/nbf", "/payload/iat":
+			// The time comment on the member already says EXPIRED etc.
+			v.status = append(v.status, "INVALID: "+f.String())
+		case "/header", "/payload":
+			v.status = append(v.status, "INVALID: "+f.String())
+		default:
+			v.extra[f.Pointer] = append(v.extra[f.Pointer], "INVALID: "+f.Msg)
+		}
+	}
+	return ExitClaims
+}
+
+// diagnose retries a failed verification with likely mistakes corrected,
+// and says what would have worked.  Nothing here is ever accepted.  The
+// retries allow weak keys, and say when that mattered.
+func diagnose(t *jws.Token, keys []*jwk.Key, pol jws.Policy, kind jws.ErrKind) []string {
+	var out []string
+	pol.AllowWeak = true
+	try := func(ks []*jwk.Key, p jws.Policy) (*jws.Result, string) {
+		r, err := jws.Verify(t, ks, p)
+		if err != nil {
+			return nil, ""
+		}
+		if r.Strength.Weak {
+			return r, " (and only with --allow-weak-crypto: " + r.Strength.Reason + ")"
+		}
+		return r, ""
+	}
+	say := func(format string, args ...any) {
+		out = append(out, "DIAGNOSIS: "+fmt.Sprintf(format, args...)+"; NOT accepted")
+	}
+	a, _ := alg.Lookup(t.Header.Alg)
+	if kind == jws.KindPolicy {
+		if r, _ := try(keys, pol); r != nil && r.Strength.Weak {
+			say("would verify with --allow-weak-crypto using %s", r.Key.Label())
+		}
+	}
+	retry := kind == jws.KindSignature || kind == jws.KindPolicy
+	if retry && a != nil && a.Family == alg.FamMLDSA {
+		alt := natsMLDSAContext
+		if pol.Options.MLDSAContext != "" {
+			alt = ""
+		}
+		p := pol
+		p.Options.MLDSAContext = alt
+		if r, weak := try(keys, p); r != nil {
+			how := fmt.Sprintf("ML-DSA context %q (--nats-mldsa-context, as nats-io/jwt signs; not RFC 9964)", alt)
+			if alt == "" {
+				how = "the empty ML-DSA context that RFC 9964 requires (omit the context flags)"
+			}
+			say("would verify with %s using %s%s", how, r.Key.Label(), weak)
+		}
+	}
+	if retry && a != nil && a.Family == alg.FamHMAC {
+		for _, k := range keys {
+			h, ok := k.Key.(alg.HMACKey)
+			if !ok {
+				continue
+			}
+			if trimmed, ok := trimNewline(h); ok {
+				c := *k
+				c.Key = alg.HMACKey(trimmed)
+				if r, weak := try([]*jwk.Key{&c}, pol); r != nil {
+					say("would verify if the trailing newline were removed from the secret from %s%s", k.Source, weak)
+				}
+			}
+			for _, enc := range []string{"base64", "base64url", "hex"} {
+				dec, err := decodeSecret(h, enc)
+				if err != nil || len(dec) == 0 {
+					continue
+				}
+				c := *k
+				c.Key = alg.HMACKey(dec)
+				if r, weak := try([]*jwk.Key{&c}, pol); r != nil {
+					say("would verify with --secret-encoding %s for the secret from %s%s", enc, k.Source, weak)
+					break
+				}
+			}
+		}
+	}
+	if kind == jws.KindKey && t.Header.KID != "" && pol.KID == "" {
+		for _, k := range keys {
+			if k.KID == t.Header.KID {
+				continue
+			}
+			c := *k
+			c.KID = ""
+			if r, weak := try([]*jwk.Key{&c}, pol); r != nil {
+				say("would verify with %s if the token's kid %q were ignored (--kid %q)%s", k.Label(), t.Header.KID, k.KID, weak)
+			}
+		}
+	}
+	if len(out) == 0 {
+		out = append(out, "DIAGNOSIS: no alternative tried would have verified")
+	}
+	return out
+}
