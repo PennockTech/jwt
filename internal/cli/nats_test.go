@@ -55,7 +55,7 @@ func TestNATSVectors(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			var ik []string
 			if !c.SelfVerifying {
-				ik = []string{"--issuer-key", c.IssuerPublicKey}
+				ik = []string{"--issuer-nkey", c.IssuerPublicKey}
 			}
 			r := runCLI(t, "", false, nil, append(append([]string{"verify", "-q"}, ik...), c.Token)...)
 			if r.code != ExitSignature || !strings.Contains(r.stderr, `hint: nats-io/jwt v2.9.0 signs ML-DSA JWTs with context "NATS jwt v2"`) {
@@ -70,7 +70,7 @@ func TestNATSVectors(t *testing.T) {
 			}
 			// Without the issuer key, a hash-ID issuer cannot be verified.
 			r = runCLI(t, "", false, nil, "verify", "-q", "--nats-mldsa-context", c.Token)
-			if r.code != ExitKey || !strings.Contains(r.stderr, "give the full public key with --issuer-key") {
+			if r.code != ExitKey || !strings.Contains(r.stderr, "give its full public key with --issuer-nkey, or its seed with --issuer-nkey-seed") {
 				t.Errorf("no issuer key: got %d\n%s", r.code, r.stderr)
 			}
 		})
@@ -102,7 +102,7 @@ func TestNATSVectors(t *testing.T) {
 			}
 			args := []string{"verify", "-q", "--nats-mldsa-context"}
 			if c.IssuerKey != "" {
-				args = append(args, "--issuer-key", c.IssuerKey)
+				args = append(args, "--issuer-nkey", c.IssuerKey)
 			}
 			if len(c.AllowedAlgs) > 0 {
 				args = append(args, "--alg", strings.Join(c.AllowedAlgs, ","))
@@ -133,7 +133,7 @@ func TestNATSVectors(t *testing.T) {
 	// exactly what RFC 9964 specifies, so it verifies by default.
 	for _, c := range v.Invalid {
 		if c.Name == "mldsa44-empty-context-rejected" {
-			if r := runCLI(t, "", false, nil, "verify", "-q", "--issuer-key", c.IssuerKey, c.Token); r.code != ExitOK {
+			if r := runCLI(t, "", false, nil, "verify", "-q", "--issuer-nkey", c.IssuerKey, c.Token); r.code != ExitOK {
 				t.Errorf("RFC 9964 context: got %d\n%s", r.code, r.stderr)
 			}
 		}
@@ -177,19 +177,19 @@ func TestNATSEd25519(t *testing.T) {
 	if r := runCLI(t, "", false, nil, "verify", legacy); r.code != ExitOK || strings.Contains(r.stderr, "NATS v1") {
 		t.Errorf("legacy alg on v2 claims: got %d\n%s", r.code, r.stderr)
 	}
-	// --issuer-key must match iss.
-	if r := runCLI(t, "", false, nil, "verify", "-q", "--issuer-key", acct, tok); r.code != ExitOK {
-		t.Errorf("issuer-key: got %d\n%s", r.code, r.stderr)
+	// --issuer-nkey must match iss.
+	if r := runCLI(t, "", false, nil, "verify", "-q", "--issuer-nkey", acct, tok); r.code != ExitOK {
+		t.Errorf("issuer-nkey: got %d\n%s", r.code, r.stderr)
 	}
 	other, _ := nkeys.CreateAccount()
 	opub, _ := other.PublicKey()
-	if r := runCLI(t, "", false, nil, "verify", "-q", "--issuer-key", opub, tok); r.code != ExitKey || !strings.Contains(r.stderr, "does not match iss") {
-		t.Errorf("wrong issuer-key: got %d\n%s", r.code, r.stderr)
+	if r := runCLI(t, "", false, nil, "verify", "-q", "--issuer-nkey", opub, tok); r.code != ExitKey || !strings.Contains(r.stderr, "does not match iss") {
+		t.Errorf("wrong issuer-nkey: got %d\n%s", r.code, r.stderr)
 	}
 	// A seed is not an issuer key, and never echoed.
 	seed, _ := other.Seed()
-	if r := runCLI(t, "", false, nil, "verify", "-q", "--issuer-key", string(seed), tok); r.code != ExitUsage || strings.Contains(r.stderr, string(seed)) {
-		t.Errorf("seed as issuer-key: got %d\n%s", r.code, r.stderr)
+	if r := runCLI(t, "", false, nil, "verify", "-q", "--issuer-nkey", string(seed), tok); r.code != ExitUsage || strings.Contains(r.stderr, string(seed)) {
+		t.Errorf("seed as issuer-nkey: got %d\n%s", r.code, r.stderr)
 	}
 	// Tampered payload.
 	parts := strings.Split(tok, ".")
@@ -219,7 +219,7 @@ func TestNATSDecodeGolden(t *testing.T) {
 			t.Fatalf("got %d\n%s", r.code, r.stderr)
 		}
 		golden(t, "nats-user-mldsa44.jsonc", r.stdout)
-		r = runCLI(t, "", false, nil, "verify", "-c", "--nats-mldsa-context", "--issuer-key", c.IssuerPublicKey, c.Token)
+		r = runCLI(t, "", false, nil, "verify", "-c", "--nats-mldsa-context", "--issuer-nkey", c.IssuerPublicKey, c.Token)
 		if r.code != ExitOK {
 			t.Fatalf("got %d\n%s", r.code, r.stderr)
 		}
@@ -284,4 +284,94 @@ func TestNATSV1(t *testing.T) {
 	if r.code != ExitClaims || !strings.Contains(r.stderr, `a version 1 account JWT cannot use alg "ed25519-nkey"`) {
 		t.Errorf("v1 claims with ed25519-nkey: got %d\n%s", r.code, r.stderr)
 	}
+}
+
+// TestNATSIssuerSeed checks --issuer-nkey-seed: the issuer's public key is
+// derived from a seed file, and the seed is never shown.
+func TestNATSIssuerSeed(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, body string) string {
+		p := dir + "/" + name
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	noSeed := func(t *testing.T, r result, seed []byte) {
+		t.Helper()
+		if strings.Contains(r.stdout+r.stderr, string(seed)) {
+			t.Errorf("seed echoed:\n%s\n%s", r.stdout, r.stderr)
+		}
+	}
+
+	// Ed25519: the account seed signs a user JWT.
+	tok, _ := natsEd25519(t, "ed25519-nkey", "")
+	acct, err := nkeys.FromRawSeed(nkeys.PrefixByteAccount, bytes.Repeat([]byte{7}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	aseed, _ := acct.Seed()
+	nk := write("account.nk", string(aseed)+"\n")
+	r := runCLI(t, "", false, nil, "verify", "--issuer-nkey-seed", nk, tok)
+	if r.code != ExitOK || !strings.Contains(r.stderr, "NATS: issuer key from --issuer-nkey-seed "+nk) {
+		t.Errorf("account seed: got %d\n%s", r.code, r.stderr)
+	}
+	noSeed(t, r, aseed)
+
+	// A seed as the value itself is refused, unechoed.
+	r = runCLI(t, "", false, nil, "verify", "-q", "--issuer-nkey-seed", string(aseed), tok)
+	if r.code != ExitUsage || !strings.Contains(r.stderr, "takes a FILE") {
+		t.Errorf("seed in argv: got %d\n%s", r.code, r.stderr)
+	}
+	noSeed(t, r, aseed)
+
+	// A seed file given to --issuer-nkey points at --issuer-nkey-seed.
+	r = runCLI(t, "", false, nil, "verify", "-q", "--issuer-nkey", nk, tok)
+	if r.code != ExitUsage || !strings.Contains(r.stderr, "use --issuer-nkey-seed") {
+		t.Errorf("seed file as --issuer-nkey: got %d\n%s", r.code, r.stderr)
+	}
+	noSeed(t, r, aseed)
+
+	// A creds file holds the user's seed, not the issuer's: say so.
+	user, err := nkeys.FromRawSeed(nkeys.PrefixByteUser, bytes.Repeat([]byte{9}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	useed, _ := user.Seed()
+	creds := write("user.creds", "-----BEGIN NATS USER JWT-----\n"+tok+"\n------END NATS USER JWT------\n\n"+
+		"-----BEGIN USER NKEY SEED-----\n"+string(useed)+"\n------END USER NKEY SEED------\n")
+	r = runCLI(t, "", false, nil, "verify", "-q", "--issuer-nkey-seed", creds, "@"+creds)
+	if r.code != ExitKey || !strings.Contains(r.stderr, "(that is a user key; iss is an account key)") {
+		t.Errorf("user seed: got %d\n%s", r.code, r.stderr)
+	}
+	noSeed(t, r, useed)
+
+	if r := runCLI(t, "", false, nil, "verify", "-q", "--issuer-nkey-seed", write("empty", "nothing here\n"), tok); r.code != ExitUsage || !strings.Contains(r.stderr, "no nkey seed in file") {
+		t.Errorf("no seed: got %d\n%s", r.code, r.stderr)
+	}
+
+	// ML-DSA: iss is a hash ID, so the seed must yield the full public key.
+	pq, err := nkeys.CreatePairWithAlg(nkeys.PrefixByteAccount, nkeys.AlgMLDSA44)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := pq.ID()
+	upub, _ := user.PublicKey()
+	in := b64.EncodeURL([]byte(`{"typ":"JWT","alg":"ML-DSA-44"}`)) + "." +
+		b64.EncodeURL([]byte(`{"jti":"X","iat":1765000000,"iss":"`+id+`","name":"u","sub":"`+upub+`","nats":{"type":"user","version":2}}`))
+	sig, err := pq.Sign([]byte(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pqTok := in + "." + b64.EncodeURL(sig)
+	pqSeed, _ := pq.Seed()
+	pqFile := write("pq-account.nk", string(pqSeed)+"\n")
+	if r := runCLI(t, "", false, nil, "verify", "-q", pqTok); r.code != ExitKey || !strings.Contains(r.stderr, "--issuer-nkey-seed") {
+		t.Errorf("ML-DSA without key: got %d\n%s", r.code, r.stderr)
+	}
+	r = runCLI(t, "", false, nil, "verify", "-q", "--issuer-nkey-seed", pqFile, pqTok)
+	if r.code != ExitOK {
+		t.Errorf("ML-DSA seed: got %d\n%s", r.code, r.stderr)
+	}
+	noSeed(t, r, pqSeed)
 }

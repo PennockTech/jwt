@@ -181,10 +181,18 @@ func bindsTo(pub, iss string) bool {
 	return nkeys.MatchPublicKeyToID(pub, iss) == nil
 }
 
-// IssuerKeys returns the keys that may verify t: each of explicit (full
-// public nkeys from the caller) that binds to iss, else the issuer key
-// the token carries.  status describes where the key came from.
-func IssuerKeys(t *jws.Token, explicit []string) (keys []*jwk.Key, status []string, err error) {
+// IssuerKey is a full public nkey the caller offers as a token's issuer
+// key.  Source says where it came from, for messages; it never holds key
+// material beyond a public key.
+type IssuerKey struct {
+	Key    string
+	Source string
+}
+
+// IssuerKeys returns the keys that may verify t: each of explicit that
+// binds to iss, else the issuer key the token carries.  status describes
+// where the key came from.
+func IssuerKeys(t *jws.Token, explicit []IssuerKey) (keys []*jwk.Key, status []string, err error) {
 	c, ok := parse(t.PayloadBytes)
 	if !ok {
 		return nil, nil, errors.New("not a NATS JWT (no \"nats\" claims object)")
@@ -197,22 +205,27 @@ func IssuerKeys(t *jws.Token, explicit []string) (keys []*jwk.Key, status []stri
 		return nil, nil, fmt.Errorf("NATS iss %q is not an nkey: %w", Abbrev(c.Iss), err)
 	}
 	if len(explicit) > 0 {
-		var notes []string
+		var notes, sources []string
 		for _, e := range explicit {
-			if !bindsTo(e, c.Iss) {
-				notes = append(notes, fmt.Sprintf("--issuer-key %s does not match iss %s", Abbrev(e), Abbrev(c.Iss)))
+			if !bindsTo(e.Key, c.Iss) {
+				note := fmt.Sprintf("%s gives key %s, which does not match iss %s", e.Source, Abbrev(e.Key), Abbrev(c.Iss))
+				if ei, err := nkeys.Inspect(e.Key); err == nil && ei.Role != info.Role {
+					note += fmt.Sprintf(" (that is %s key; iss is %s key)", article(ei.Role.String()), article(info.Role.String()))
+				}
+				notes = append(notes, note)
 				continue
 			}
-			k, err := keyFromNKey(e, "--issuer-key "+Abbrev(e))
+			k, err := keyFromNKey(e.Key, e.Source)
 			if err != nil {
-				return nil, nil, fmt.Errorf("--issuer-key %s: %w", Abbrev(e), err)
+				return nil, nil, fmt.Errorf("%s: %w", e.Source, err)
 			}
 			keys = append(keys, k)
+			sources = append(sources, e.Source)
 		}
 		if len(keys) == 0 {
 			return nil, nil, errors.New(strings.Join(notes, "; "))
 		}
-		return keys, []string{"NATS: issuer key from --issuer-key, bound to iss " + Abbrev(c.Iss)}, nil
+		return keys, []string{fmt.Sprintf("NATS: issuer key from %s, bound to iss %s", strings.Join(sources, ", "), Abbrev(c.Iss))}, nil
 	}
 
 	if info.Kind == nkeys.KindPublic && info.Alg == nkeys.AlgEd25519 {
@@ -241,7 +254,7 @@ func IssuerKeys(t *jws.Token, explicit []string) (keys []*jwk.Key, status []stri
 		}
 		return []*jwk.Key{k}, []string{fmt.Sprintf("NATS: self-verifying %s issuer (%s hashes to iss); shows that %s signed it, not that it is trusted", info.Role, cand.ptr, Abbrev(c.Iss))}, nil
 	}
-	return nil, nil, fmt.Errorf("NATS: %s issuer %s is a %s hash ID and the token does not carry its key; give the full public key with --issuer-key", info.Role, Abbrev(c.Iss), AlgName(info.Alg))
+	return nil, nil, fmt.Errorf("NATS: %s issuer %s is a %s hash ID and the token does not carry its key; give its full public key with --issuer-nkey, or its seed with --issuer-nkey-seed", info.Role, Abbrev(c.Iss), AlgName(info.Alg))
 }
 
 // typedKinds are the claim types nats-io/jwt decodes into typed claims; any
@@ -249,6 +262,14 @@ func IssuerKeys(t *jws.Token, explicit []string) (keys []*jwk.Key, status []stri
 var typedKinds = map[string]bool{
 	"operator": true, "account": true, "user": true, "activation": true,
 	"authorization_request": true, "authorization_response": true,
+}
+
+// article prefixes a or an to an nkey role name ("an account", "a user").
+func article(s string) string {
+	if strings.HasPrefix(s, "a") || strings.HasPrefix(s, "o") {
+		return "an " + s
+	}
+	return "a " + s
 }
 
 // Check applies the NATS identity binding rules that nats-io/jwt v2.9.0

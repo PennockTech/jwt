@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"maps"
@@ -135,7 +136,7 @@ func runVerify(env *Env, args []string) int {
 		ro    remoteOpts
 		quiet bool
 
-		natsIssuerKeys stringList
+		natsIssuerKeys, natsIssuerSeeds stringList
 	)
 	in.register(fs)
 	d.register(fs)
@@ -143,7 +144,8 @@ func runVerify(env *Env, args []string) int {
 	po.register(fs)
 	co.register(fs)
 	ro.register(fs)
-	fs.Var(&natsIssuerKeys, "issuer-key", "NATS: the issuer's full public `NKEY`, or a file of them (repeatable); must match iss")
+	fs.Var(&natsIssuerKeys, "issuer-nkey", "NATS: the issuer's full public `NKEY`, or a file of them (repeatable); must match iss")
+	fs.Var(&natsIssuerSeeds, "issuer-nkey-seed", "NATS: derive the issuer's public key from the nkey seed in `FILE` (repeatable); the seed is never shown")
 	fs.BoolVar(&quiet, "quiet", false, "no token output; only the exit status and errors on stderr")
 	fs.alias('q', "quiet")
 	pos, err := fs.parse(args)
@@ -159,7 +161,7 @@ func runVerify(env *Env, args []string) int {
 		warnf(env, "%v", err)
 		return ExitUsage
 	}
-	issuerKeys, err := resolveIssuerKeys(env, natsIssuerKeys)
+	issuerKeys, err := resolveIssuerKeys(env, natsIssuerKeys, natsIssuerSeeds)
 	if err != nil {
 		warnf(env, "%v", err)
 		return ExitUsage
@@ -450,37 +452,87 @@ func diagnose(t *jws.Token, keys []*jwk.Key, pol jws.Policy, kind jws.ErrKind) [
 	return out
 }
 
-// resolveIssuerKeys turns --issuer-key values into full public nkeys: each
-// value is an nkey, or a file whose whitespace-separated words include
-// public nkeys.
-func resolveIssuerKeys(env *Env, vals []string) ([]string, error) {
-	var out []string
-	for _, v := range vals {
+// resolveIssuerKeys gathers the full public nkeys offered for NATS issuers.
+//
+// Each --issuer-nkey value is a public nkey, or a file whose
+// whitespace-separated words include public nkeys.
+//
+// Each --issuer-nkey-seed value is a file holding nkey seeds: an nsc .nk
+// file, or anything else with seeds among its words.  Only the public keys
+// derived from them leave this function; the file contents and key pairs
+// are wiped.  A seed given as the value itself is refused unechoed.
+func resolveIssuerKeys(env *Env, pubs, seedFiles []string) ([]nats.IssuerKey, error) {
+	var out []nats.IssuerKey
+	for _, v := range pubs {
 		if info, err := nkeys.Inspect(v); err == nil {
 			switch info.Kind {
 			case nkeys.KindSeed, nkeys.KindPrivate:
 				// Never echo private material, even abbreviated.
-				return nil, fmt.Errorf("--issuer-key: that is a %s (private key material, now visible in your shell history and ps(1)), not a public key", info.Kind)
+				return nil, fmt.Errorf("--issuer-nkey: that is a %s (private key material, now visible in your shell history and ps(1)), not a public key; put a seed in a file for --issuer-nkey-seed", info.Kind)
 			case nkeys.KindID:
-				return nil, fmt.Errorf("--issuer-key: %s is a hash ID; the full public key is needed", nats.Abbrev(v))
+				return nil, fmt.Errorf("--issuer-nkey: %s is a hash ID; the full public key is needed", nats.Abbrev(v))
 			}
-			out = append(out, strings.TrimSpace(v))
+			k := strings.TrimSpace(v)
+			out = append(out, nats.IssuerKey{Key: k, Source: "--issuer-nkey " + nats.Abbrev(k)})
 			continue
 		}
 		data, err := env.ReadFile(v)
 		if err != nil {
-			return nil, fmt.Errorf("--issuer-key %s: not an nkey, and not readable as a file: %w", nats.Abbrev(v), err)
+			return nil, fmt.Errorf("--issuer-nkey %s: not an nkey, and not readable as a file: %w", nats.Abbrev(v), err)
 		}
-		n := 0
+		n, seeds := 0, 0
 		for w := range strings.FieldsSeq(string(data)) {
-			if info, err := nkeys.Inspect(w); err == nil && info.Kind == nkeys.KindPublic {
-				out = append(out, w)
+			info, err := nkeys.Inspect(w)
+			switch {
+			case err != nil:
+			case info.Kind == nkeys.KindPublic:
+				out = append(out, nats.IssuerKey{Key: w, Source: "--issuer-nkey " + v})
 				n++
+			case info.Kind == nkeys.KindSeed:
+				seeds++
 			}
 		}
+		clear(data)
+		switch {
+		case n == 0 && seeds > 0:
+			return nil, fmt.Errorf("--issuer-nkey %s: no public nkeys in file, only a seed; use --issuer-nkey-seed %s", v, v)
+		case n == 0:
+			return nil, fmt.Errorf("--issuer-nkey %s: no public nkeys in file", v)
+		}
+	}
+	for _, v := range seedFiles {
+		if looksLikeSeed(v) {
+			return nil, errors.New("--issuer-nkey-seed takes a FILE; that is private key material, now visible in your shell history and ps(1)")
+		}
+		data, err := env.ReadFile(v)
+		if err != nil {
+			return nil, fmt.Errorf("--issuer-nkey-seed: %w", err)
+		}
+		n := 0
+		for _, w := range bytes.Fields(data) {
+			kp, err := nkeys.FromSeed(w)
+			if err != nil {
+				continue
+			}
+			pub, err := kp.PublicKey()
+			kp.Wipe()
+			if err != nil {
+				clear(data)
+				return nil, fmt.Errorf("--issuer-nkey-seed %s: deriving the public key: %w", v, err)
+			}
+			out = append(out, nats.IssuerKey{Key: pub, Source: "--issuer-nkey-seed " + v})
+			n++
+		}
+		clear(data)
 		if n == 0 {
-			return nil, fmt.Errorf("--issuer-key %s: no public nkeys in file", v)
+			return nil, fmt.Errorf("--issuer-nkey-seed %s: no nkey seed in file", v)
 		}
 	}
 	return out, nil
+}
+
+// looksLikeSeed reports whether s is itself an nkey seed or private key.
+func looksLikeSeed(s string) bool {
+	info, err := nkeys.Inspect(strings.TrimSpace(s))
+	return err == nil && (info.Kind == nkeys.KindSeed || info.Kind == nkeys.KindPrivate)
 }

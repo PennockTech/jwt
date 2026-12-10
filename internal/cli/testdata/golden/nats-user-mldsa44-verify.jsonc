@@ -1,5 +1,5 @@
-// NATS: issuer key from --issuer-key, bound to iss APQ2RDKBAXKLHCI4ATCETNI6TGQIGZU5KSXBOERXBAFSKRBVNFOCBKFIKSMQ
-// signature VERIFIED: alg ML-DSA-44 with thumbprint 9z9L4OPjwxl_GUxw5nueuTOcJS08yQUr5455Mww9Ekw ML-DSA-44 public key from --issuer-key APQ2BS7PRMRDU5ILSNW4ERPU…B3TXF25Q
+// NATS: issuer key from --issuer-nkey APQ2BS7PRMRDU5ILSNW4ERPU…B3TXF25Q, bound to iss APQ2RDKBAXKLHCI4ATCETNI6TGQIGZU5KSXBOERXBAFSKRBVNFOCBKFIKSMQ
+// signature VERIFIED: alg ML-DSA-44 with thumbprint 9z9L4OPjwxl_GUxw5nueuTOcJS08yQUr5455Mww9Ekw ML-DSA-44 public key from --issuer-nkey APQ2BS7PRMRDU5ILSNW4ERPU…B3TXF25Q
 // strength: post-quantum
 // claims OK
 // JOSE header

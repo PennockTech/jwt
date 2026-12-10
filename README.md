@@ -247,8 +247,15 @@ private key appears inside a token, it gets a loud warning.
   - The `iss` is a hash ID, so the full key comes from the token itself: an
     operator's or account's `public_key`, or an authorization request's
     `server_id.public_key`.
-  - Otherwise it comes from `--issuer-key NKEY|FILE`.
+  - Otherwise it comes from `--issuer-nkey NKEY|FILE` or `--issuer-nkey-seed FILE`.
   - Either way, the key must hash to `iss`.
+
+`--issuer-nkey NKEY|FILE` gives an issuer's public nkey.
+`--issuer-nkey-seed FILE` reads an nkey seed, such as an nsc `.nk` file, and
+uses only the public key derived from it. The seed is never printed, and a
+seed given on the command line is refused. Either option also works for
+Ed25519 tokens, where the key must equal `iss`. A creds file holds the
+user's seed, not its issuer's, and the error says so.
 
 This proves who signed a token, not that the signer is trusted: the output
 says so. The identity binding and claims version rules of nats-io/jwt v2.9.0
