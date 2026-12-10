@@ -5,7 +5,6 @@ package describe
 
 import (
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
@@ -17,6 +16,7 @@ import (
 	"go.pennock.tech/jwt/internal/jsonc"
 	"go.pennock.tech/jwt/jose/alg"
 	"go.pennock.tech/jwt/jose/jwk"
+	"go.pennock.tech/jwt/jose/x5c"
 )
 
 // Patterns is a set of JSON Pointer patterns; a "*" segment matches any
@@ -186,6 +186,11 @@ type HeaderContext struct {
 	// EmbeddedJWK and X5C are the header's "jwk" and "x5c" values, if any.
 	EmbeddedJWK jsontext.Value
 	X5C         []string
+	// X5T and X5TS256 are the header's certificate thumbprints, if any.
+	X5T, X5TS256 string
+	// X5CVerified describes the verified chain, when verify --ca
+	// verified the token's x5c.
+	X5CVerified string
 	// JWE: the header belongs to an encrypted token, so "alg" names a key
 	// management algorithm rather than a signature algorithm.
 	JWE bool
@@ -273,7 +278,14 @@ func Header(times Patterns, c Clock, hc HeaderContext) jsonc.Annotator {
 			}
 			return notes
 		case "x5c":
-			return append([]string{"WARNING: EMBEDDED CERTIFICATE CHAIN chosen by the token's author; never trusted for verification"}, x5cNotes(hc.X5C)...)
+			if hc.X5CVerified != "" {
+				return append([]string{hc.X5CVerified}, x5cNotes(hc.X5C, c)...)
+			}
+			return append([]string{"WARNING: EMBEDDED CERTIFICATE CHAIN chosen by the token's author; trusted only by verify --ca"}, x5cNotes(hc.X5C, c)...)
+		case "x5t":
+			return thumbNote("SHA-1", hc.X5T, hc.X5C, x5c.X5T)
+		case "x5t#S256":
+			return thumbNote("SHA-256", hc.X5TS256, hc.X5C, x5c.X5TS256)
 		case "enc":
 			return []string{"JWE content encryption; this tool does not decrypt"}
 		}
@@ -308,24 +320,57 @@ func algComment(raw jsontext.Value) []string {
 	return []string{desc}
 }
 
-func x5cNotes(chain []string) []string {
+func x5cNotes(chain []string, c Clock) []string {
 	if len(chain) == 0 {
 		return nil
 	}
-	der, err := base64.StdEncoding.DecodeString(chain[0])
+	certs, err := x5c.Parse(chain)
 	if err != nil {
-		return []string{"WARNING: x5c[0] is not standard base64: " + err.Error()}
+		return []string{"WARNING: " + err.Error()}
 	}
-	cert, err := x509.ParseCertificate(der)
-	if err != nil {
-		return []string{"WARNING: x5c[0] does not parse: " + err.Error()}
-	}
-	notes := []string{fmt.Sprintf("leaf: %s; %s; valid %s to %s", cert.Subject, alg.Describe(cert.PublicKey),
-		cert.NotBefore.UTC().Format(time.RFC3339), cert.NotAfter.UTC().Format(time.RFC3339))}
-	if as := alg.Assess(nil, cert.PublicKey); as.Weak {
-		notes = append(notes, "WEAK: "+as.Reason)
+	var notes []string
+	for i, cert := range certs {
+		what := "leaf"
+		if i > 0 {
+			what = fmt.Sprintf("[%d]", i)
+		}
+		n := fmt.Sprintf("%s: %s; %s; valid %s to %s", what, cert.Subject, alg.Describe(cert.PublicKey),
+			cert.NotBefore.UTC().Format(time.RFC3339), cert.NotAfter.UTC().Format(time.RFC3339))
+		if i == 0 {
+			n += "; for " + strings.Join(x5c.Names(cert), ", ")
+		}
+		notes = append(notes, n)
+		if !c.Now.IsZero() {
+			switch {
+			case c.Now.After(cert.NotAfter):
+				notes = append(notes, fmt.Sprintf("WARNING: %s EXPIRED %s", what, Relative(cert.NotAfter, c.Now)))
+			case c.Now.Before(cert.NotBefore):
+				notes = append(notes, fmt.Sprintf("WARNING: %s NOT YET VALID", what))
+			}
+		}
+		if as := alg.Assess(nil, cert.PublicKey); as.Weak {
+			notes = append(notes, "WEAK: "+what+": "+as.Reason)
+		}
+		if i+1 < len(certs) && cert.CheckSignatureFrom(certs[i+1]) != nil {
+			notes = append(notes, fmt.Sprintf("WARNING: %s is not signed by the next certificate: RFC 7515 §4.1.6 wants each certified by the next", what))
+		}
 	}
 	return notes
+}
+
+// thumbNote describes an x5t or x5t#S256 header against x5c[0].
+func thumbNote(hash, value string, chain []string, f func(*x509.Certificate) string) []string {
+	if len(chain) == 0 {
+		return []string{hash + " thumbprint of the signing certificate ('jwt cert show' prints a certificate's)"}
+	}
+	certs, err := x5c.Parse(chain[:1])
+	if err != nil {
+		return nil
+	}
+	if want := f(certs[0]); value != want {
+		return []string{"WARNING: NOT THE THUMBPRINT OF x5c[0], which is " + want}
+	}
+	return []string{hash + " thumbprint of x5c[0]: it matches"}
 }
 
 // EmbeddedJWKNotes assesses a header "jwk" object; used after the container

@@ -67,6 +67,7 @@ func commands() []command {
 		{name: "jwk", summary: "thumbprint, public, convert: work with JWKs and PEM keys", run: runJWK},
 		{name: "jwks", summary: "show a JWK Set (file, URL or issuer) with annotations", run: runJWKS},
 		{name: "nkey", summary: "gen, public, inspect, export, import: work with NATS nkeys", run: runNKey},
+		{name: "cert", summary: "show certificates (PEM, DER, or x5c in a JWK or token) with JOSE fingerprints and pins", run: runCert},
 		{name: "time", summary: "convert times: epoch seconds, RFC 3339, durations from now", run: runTime},
 		{name: "base64url", aliases: []string{"b64u"}, summary: "base64url (or base64/PEM) encode and decode", run: runBase64},
 		{name: "version", summary: "show version and features (--json for tools)", run: runVersion},

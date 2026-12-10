@@ -227,6 +227,7 @@ func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 	v.header.UnknownCrit = jws.UnknownCrit(&t.Header)
 	v.header.EmbeddedJWK = t.Header.JWK
 	v.header.X5C = t.Header.X5C
+	v.header.X5T, v.header.X5TS256 = t.Header.X5T, t.Header.X5TS256
 	v.header.JWE = t.JWE
 	headerAnn := v.withExtra(withSecretWarning(describe.Header(describe.DefaultHeaderTimes, v.clock, v.header)), "/header")
 	baseClaims := describe.Claims(payloadTimes, v.clock)
