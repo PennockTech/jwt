@@ -132,7 +132,8 @@ libraries; `runtime/secret` covers those too. This needs:
 - Linux on amd64 or arm64. Elsewhere the code runs unchanged, and nothing
   is erased.
 
-`jwt version` says whether the build erases memory. Either way this is
+`jwt version` says whether the build erases memory (`jwt version --json`:
+`.features.memory_erasure`). Either way this is
 best-effort hygiene, shortening how long a secret could reach swap or a
 core dump. It is no substitute for keeping secrets out of output.
 
@@ -153,7 +154,28 @@ strings that is a `\uXXXX` escape, so the value is unchanged.
 | `jwks [show]` | Show a JWK Set from a file, a URL or an issuer, with each key annotated. |
 | `nkey gen\|public\|inspect\|export\|import` | NATS nkeys: generate, derive public keys and IDs, describe, and convert to and from JWK or PEM. |
 | `base64url` (`b64u`) | Encode or decode base64url (with `--std`, `--pad` and `--pem` for the other dialects). |
+| `version [--json]` | The version, and whether this build erases secrets from memory. `--json` (`-j`) is for tools: see below. |
 | `help [COMMAND\|TOPIC]` | A command's options (as `COMMAND -h`), or a topic: `exit-codes`, `input`, `secrets`, `skill`; `jwt help topics` lists them. |
+
+`jwt version --json` describes the build for tools that manage installs:
+
+- `version` (a module version such as `v1.2.0`, or `(devel)`), and `vcs`
+  (`revision`, `time`, `modified`) when the build recorded them;
+- `go`, `os` and `arch`;
+- `features`: optional capabilities of this build, as booleans. Today the
+  only one is `memory_erasure`. A feature absent from the list is absent
+  from the build;
+- `commands`, `help_topics`, `nkey_algorithms`, and `algorithms`, each with
+  its `family`, `status` (`standard`, `deprecated`, `draft` or `private`)
+  and whether `sign` and `keygen` accept it (`sign`);
+- `exit_codes`, each with its `code` and `meaning`.
+
+`schema` is the format's version, now 1. New members can appear without a
+change to it; removing a member or changing its meaning increments it.
+
+```bash
+jwt version --json | jq -e '.schema == 1 and .features.memory_erasure'
+```
 
 `jwt help skill` prints an [Agent Skill](https://agentskills.io) (`SKILL.md`)
 that teaches an AI agent to use `jwt` safely: judge by the exit code,

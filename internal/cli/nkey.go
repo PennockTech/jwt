@@ -53,9 +53,12 @@ func nkeyRole(name string) (nkeys.PrefixByte, error) {
 	return 0, fmt.Errorf("unknown role %q (want operator, account, user, server, cluster or curve)", name)
 }
 
+// nkeyAlgs are the nkey algorithms this tool knows.
+var nkeyAlgs = []nkeys.Alg{nkeys.AlgEd25519, nkeys.AlgMLDSA44, nkeys.AlgMLDSA65, nkeys.AlgMLDSA87, nkeys.AlgX25519, nkeys.AlgXWingMLDSA44}
+
 // nkeyAlg parses an algorithm name as JOSE or nkeys spells it.
 func nkeyAlg(name string) (nkeys.Alg, error) {
-	for _, a := range []nkeys.Alg{nkeys.AlgEd25519, nkeys.AlgMLDSA44, nkeys.AlgMLDSA65, nkeys.AlgMLDSA87, nkeys.AlgX25519, nkeys.AlgXWingMLDSA44} {
+	for _, a := range nkeyAlgs {
 		if strings.EqualFold(name, nats.AlgName(a)) || strings.EqualFold(name, a.String()) {
 			return a, nil
 		}

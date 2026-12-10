@@ -71,11 +71,10 @@ jobs:
               tar -C dist -czf "dist/$name.tar.gz" "$name"
             fi
           done
-          # The binary must carry the tag as its version, and erase memory.
-          v="$(dist/jwt_${TAG#v}_linux_amd64/jwt version)"
-          printf '%s\n' "$v"
-          printf '%s\n' "$v" | grep -qxF "jwt $TAG"
-          printf '%s\n' "$v" | grep -qF 'memory erasure: on'
+          # The binary must carry the tag as its version, from a clean tree, and
+          # erase memory.
+          dist/jwt_${TAG#v}_linux_amd64/jwt version --json |
+            jq -e --arg tag "$TAG" '.version == $tag and .features.memory_erasure and (.vcs.modified | not)'
           (cd dist && sha256sum ./*.tar.gz ./*.zip | sed 's, \./, ,' > SHA256SUMS)
           cat dist/SHA256SUMS
 

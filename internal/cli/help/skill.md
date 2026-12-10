@@ -7,6 +7,8 @@ description: Decode, verify and sign JSON Web Tokens (JWS/JWT) with the jwt comm
 
 `jwt` decodes, verifies and signs JSON Web Tokens. This file comes from
 `jwt help skill` in jwt {{VERSION}}; regenerate it when jwt is upgraded.
+`jwt version --json` reports the installed version, and which algorithms
+it signs and verifies, as JSON.
 
 ## Rules
 

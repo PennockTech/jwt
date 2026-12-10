@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
@@ -66,7 +65,7 @@ func commands() []command {
 		{name: "jwks", summary: "show a JWK Set (file, URL or issuer) with annotations", run: runJWKS},
 		{name: "nkey", summary: "gen, public, inspect, export, import: work with NATS nkeys", run: runNKey},
 		{name: "base64url", aliases: []string{"b64u"}, summary: "base64url (or base64/PEM) encode and decode", run: runBase64},
-		{name: "version", summary: "show version", run: runVersion},
+		{name: "version", summary: "show version and features (--json for tools)", run: runVersion},
 		{name: "help", summary: "help [COMMAND|TOPIC]: a command's options, or a topic (jwt help topics)", run: runHelp},
 	}
 }
@@ -167,24 +166,6 @@ func usage(w io.Writer) {
 		fmt.Fprintf(w, "  %-20s %s\n", name, c.summary)
 	}
 	fmt.Fprintf(w, "\nRun 'jwt help COMMAND' (or 'jwt COMMAND -h') for a command's options,\nand 'jwt help TOPIC' for a topic: %s.\n", topicNames())
-}
-
-// version is the module version this binary was built from.
-func version() string {
-	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" {
-		return bi.Main.Version
-	}
-	return "(devel)"
-}
-
-func runVersion(env *Env, _ []string) int {
-	v := version()
-	erase := "off (build with GOEXPERIMENT=runtimesecret on linux/amd64 or arm64)"
-	if secretmem.Enabled {
-		erase = "on (runtime/secret)"
-	}
-	fmt.Fprintf(env.Stdout, "jwt %s\nmemory erasure: %s\n", v, erase)
-	return ExitOK
 }
 
 // stringList is a repeatable string flag.
