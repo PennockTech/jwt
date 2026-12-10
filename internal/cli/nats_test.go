@@ -199,7 +199,7 @@ func TestNATSEd25519(t *testing.T) {
 	}
 	// A seed inside a token is flagged on decode.
 	leak, _ := natsEd25519(t, "ed25519-nkey", `,"oops":"`+string(seed)+`"`)
-	if r := runCLI(t, "", false, nil, "-c", leak); !strings.Contains(r.stdout, "WARNING: NKEY SEED: private key material in a token") {
+	if r := runCLI(t, "", false, nil, "decode", "-c", leak); !strings.Contains(r.stdout, "WARNING: NKEY SEED: private key material in a token") {
 		t.Errorf("seed annotation missing:\n%s", r.stdout)
 	}
 }
@@ -210,7 +210,7 @@ func TestNATSDecodeGolden(t *testing.T) {
 		if c.Name != "user-ed25519-by-mldsa44" {
 			continue
 		}
-		r := runCLI(t, "", false, nil, "-c", c.Token)
+		r := runCLI(t, "", false, nil, "decode", "-c", c.Token)
 		if r.code != ExitOK {
 			t.Fatalf("got %d\n%s", r.code, r.stderr)
 		}

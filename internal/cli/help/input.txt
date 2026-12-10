@@ -12,7 +12,8 @@ decode and verify read tokens from:
 
 A file or stdin may hold several tokens, one per line, and each is
 processed.  Surrounding whitespace and a leading "Bearer " are ignored.
-A bare token argument implies decode: "jwt TOKEN" is "jwt decode TOKEN".
+A command is always needed: "jwt decode TOKEN" (or "jwt show TOKEN"),
+never just "jwt TOKEN".
 
 Prefer stdin, @FILE or --env to a token argument: on most systems any
 user can read a command line with ps(1).  Secrets (HMAC keys, seeds,

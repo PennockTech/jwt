@@ -37,8 +37,8 @@ type Env struct {
 	Now            func() time.Time
 	// StdoutIsTTY selects JSONC output by default.
 	StdoutIsTTY bool
-	// StdinIsTTY: bare "jwt" with no arguments prints usage when stdin is a
-	// terminal, and decodes stdin otherwise.
+	// StdinIsTTY: a command that would read stdin by default (sign with
+	// no payload file) prints usage instead when stdin is a terminal.
 	StdinIsTTY bool
 	HTTPClient *http.Client
 	ReadFile   func(string) ([]byte, error)
@@ -139,25 +139,30 @@ func Main(args []string, env *Env) int {
 
 func run(args []string, env *Env) int {
 	if len(args) == 0 {
-		if !env.StdinIsTTY {
-			return runDecode(env, nil)
-		}
 		usage(env.Stderr)
 		return ExitUsage
 	}
 	if c, ok := findCommand(args[0]); ok {
 		return c.run(env, args[1:])
 	}
-	if args[0] == "-h" || args[0] == "--help" {
+	switch a := args[0]; {
+	case a == "-h" || a == "--help":
 		usage(env.Stdout)
 		return ExitOK
+	case keyLike(a):
+		warnf(env, "unknown command (value not shown): %v", errKeyLikeArg)
+	case strings.HasPrefix(a, "-") || strings.HasPrefix(a, "@") || strings.Count(a, ".") >= 2:
+		// A token, a file or an option: the command was left out.
+		warnf(env, "no command given: to show a token, use 'jwt decode' (or 'jwt show'); to verify one, 'jwt verify'")
+	default:
+		warnf(env, "unknown command %s", shown(a))
 	}
-	// Anything else is a token (or decode flags): jwt TOKEN == jwt decode TOKEN.
-	return runDecode(env, args)
+	fmt.Fprintln(env.Stderr, "Run 'jwt help' for the commands.")
+	return ExitUsage
 }
 
 func usage(w io.Writer) {
-	fmt.Fprintln(w, "Usage: jwt <command> [options] [args]\n       jwt [decode options] TOKEN|-|@FILE ...\n\nCommands:")
+	fmt.Fprintln(w, "Usage: jwt <command> [options] [args]\n\nCommands:")
 	for _, c := range commands() {
 		name := c.name
 		if len(c.aliases) > 0 {

@@ -133,7 +133,11 @@ func TestDecodeGolden(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			r := runCLI(t, "", c.tty, nil, c.args...)
+			args := c.args
+			if _, ok := findCommand(args[0]); !ok {
+				args = append([]string{"decode"}, args...)
+			}
+			r := runCLI(t, "", c.tty, nil, args...)
 			if r.code != c.code {
 				t.Fatalf("exit %d, want %d; stderr: %s", r.code, c.code, r.stderr)
 			}
@@ -211,8 +215,8 @@ func TestJSONCStripsToJSON(t *testing.T) {
 	for _, f := range files {
 		for _, extra := range [][]string{nil, {"--envelope"}, {"-H"}} {
 			args := append(append([]string{}, extra...), "@"+corpus+f)
-			jc := runCLI(t, "", false, nil, append([]string{"--jsonc"}, args...)...)
-			js := runCLI(t, "", false, nil, append([]string{"--json"}, args...)...)
+			jc := runCLI(t, "", false, nil, append([]string{"decode", "--jsonc"}, args...)...)
+			js := runCLI(t, "", false, nil, append([]string{"decode", "--json"}, args...)...)
 			if jc.code != js.code {
 				t.Errorf("%s %v: exit codes differ: %d vs %d", f, extra, jc.code, js.code)
 			}
@@ -233,36 +237,44 @@ func TestDecodeInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	token := strings.TrimSpace(string(tok))
-	want := runCLI(t, "", false, nil, "--json", token).stdout
+	want := runCLI(t, "", false, nil, "decode", "--json", token).stdout
 	if !strings.Contains(want, `"exp":1300819380`) && !strings.Contains(want, `"exp": 1300819380`) {
 		t.Fatalf("unexpected output: %s", want)
 	}
 
 	t.Run("stdin dash", func(t *testing.T) {
-		if r := runCLI(t, token+"\n", false, nil, "--json", "-"); r.stdout != want || r.code != 0 {
+		if r := runCLI(t, token+"\n", false, nil, "decode", "--json", "-"); r.stdout != want || r.code != 0 {
 			t.Errorf("got %d %q", r.code, r.stdout)
 		}
 	})
-	t.Run("bare jwt with piped stdin", func(t *testing.T) {
-		if r := runCLI(t, token+"\n", false, nil); r.stdout != want || r.code != 0 {
-			t.Errorf("got %d %q %s", r.code, r.stdout, r.stderr)
+	t.Run("bare jwt is usage, even with piped stdin", func(t *testing.T) {
+		for _, tty := range []bool{false, true} {
+			if r := runCLI(t, token+"\n", tty, nil); r.code != ExitUsage || r.stdout != "" || !strings.Contains(r.stderr, "Usage:") {
+				t.Errorf("tty %v: got %d %q %q", tty, r.code, r.stdout, r.stderr)
+			}
 		}
 	})
-	t.Run("bare jwt at a terminal is usage", func(t *testing.T) {
-		if r := runCLI(t, "", true, nil); r.code != ExitUsage || !strings.Contains(r.stderr, "Usage:") {
-			t.Errorf("got %d %q", r.code, r.stderr)
+	t.Run("a command is required", func(t *testing.T) {
+		for _, args := range [][]string{{token}, {"@token.jwt"}, {"--json", token}, {"-"}} {
+			r := runCLI(t, "", false, nil, args...)
+			if r.code != ExitUsage || !strings.Contains(r.stderr, "jwt decode") || strings.Contains(r.stderr, token) {
+				t.Errorf("%.8s: got %d %q", args[0], r.code, r.stderr)
+			}
+		}
+		if r := runCLI(t, "", false, nil, "frobnicate"); r.code != ExitUsage || !strings.Contains(r.stderr, `unknown command "frobnicate"`) {
+			t.Errorf("unknown command: got %d %q", r.code, r.stderr)
 		}
 	})
 	t.Run("bearer prefix", func(t *testing.T) {
-		if r := runCLI(t, "Authorization: Bearer "+token+"\n", false, nil, "--json"); r.stdout != want {
+		if r := runCLI(t, "Authorization: Bearer "+token+"\n", false, nil, "decode", "--json"); r.stdout != want {
 			t.Errorf("got %d %q %s", r.code, r.stdout, r.stderr)
 		}
 	})
 	t.Run("env", func(t *testing.T) {
-		if r := runCLI(t, "", false, map[string]string{"TOK": token}, "--json", "--env", "TOK"); r.stdout != want {
+		if r := runCLI(t, "", false, map[string]string{"TOK": token}, "decode", "--json", "--env", "TOK"); r.stdout != want {
 			t.Errorf("got %d %q %s", r.code, r.stdout, r.stderr)
 		}
-		r := runCLI(t, "", false, nil, "--json", "--env", "TOK")
+		r := runCLI(t, "", false, nil, "decode", "--json", "--env", "TOK")
 		if r.code != ExitParse || !strings.Contains(r.stderr, "TOK is empty or unset") {
 			t.Errorf("unset env: got %d %q", r.code, r.stderr)
 		}
@@ -276,36 +288,36 @@ func TestDecodeInputs(t *testing.T) {
 		if err := os.WriteFile(p, []byte(creds), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if r := runCLI(t, "", false, nil, "--json", "--creds", p); r.stdout != want {
+		if r := runCLI(t, "", false, nil, "decode", "--json", "--creds", p); r.stdout != want {
 			t.Errorf("got %d %q %s", r.code, r.stdout, r.stderr)
 		}
 		// A creds file given with @ is detected too.
-		if r := runCLI(t, "", false, nil, "--json", "@"+p); r.stdout != want {
+		if r := runCLI(t, "", false, nil, "decode", "--json", "@"+p); r.stdout != want {
 			t.Errorf("@creds: got %d %q %s", r.code, r.stdout, r.stderr)
 		}
-		if strings.Contains(runCLI(t, "", false, nil, "--json", "@"+p).stderr, "SUAE") {
+		if strings.Contains(runCLI(t, "", false, nil, "decode", "--json", "@"+p).stderr, "SUAE") {
 			t.Error("seed leaked to stderr")
 		}
 	})
 	t.Run("several lines", func(t *testing.T) {
-		r := runCLI(t, token+"\n\n"+token+"\n", false, nil, "--json", "-")
+		r := runCLI(t, token+"\n\n"+token+"\n", false, nil, "decode", "--json", "-")
 		if r.code != 0 || r.stdout != want+"\n"+want {
 			t.Errorf("got %d %q", r.code, r.stdout)
 		}
 	})
 	t.Run("one bad token among good", func(t *testing.T) {
-		r := runCLI(t, token+"\nnot-a-token\n", false, nil, "--json", "-")
+		r := runCLI(t, token+"\nnot-a-token\n", false, nil, "decode", "--json", "-")
 		if r.code != ExitParse || !strings.HasPrefix(r.stdout, want) || !strings.Contains(r.stderr, "of 2 tokens, 1 failed") {
 			t.Errorf("got %d %q %q", r.code, r.stdout, r.stderr)
 		}
 	})
 	t.Run("missing file", func(t *testing.T) {
-		if r := runCLI(t, "", false, nil, "@/nonexistent/x"); r.code != ExitParse {
+		if r := runCLI(t, "", false, nil, "decode", "@/nonexistent/x"); r.code != ExitParse {
 			t.Errorf("got %d %q", r.code, r.stderr)
 		}
 	})
 	t.Run("http refused", func(t *testing.T) {
-		r := runCLI(t, "", false, nil, "-u", "http://example.invalid/token")
+		r := runCLI(t, "", false, nil, "decode", "-u", "http://example.invalid/token")
 		if r.code != ExitParse || !strings.Contains(r.stderr, "refusing non-https") {
 			t.Errorf("got %d %q", r.code, r.stderr)
 		}
@@ -318,7 +330,7 @@ func TestDecodeInputs(t *testing.T) {
 			{"-json", token},
 			{"--c", token},
 		} {
-			if r := runCLI(t, "", false, nil, args...); r.code != ExitUsage {
+			if r := runCLI(t, "", false, nil, append([]string{"decode"}, args...)...); r.code != ExitUsage {
 				t.Errorf("%v: got %d, want %d", args, r.code, ExitUsage)
 			}
 		}

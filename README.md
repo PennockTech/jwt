@@ -67,11 +67,11 @@ Release binaries erase secrets from memory after use, on Linux. A plain
 ## Quick start
 
 ```bash
-jwt "$TOKEN"                       # decode (never verifies; says so)
-pbpaste | jwt                      # a token on stdin
-jwt @token.txt                     # a token in a file
-jwt --env ACCESS_TOKEN             # a token in an environment variable
-jwt --creds user.creds             # the JWT block of a NATS creds file
+jwt show "$TOKEN"                  # decode (never verifies; says so)
+pbpaste | jwt show                 # a token on stdin
+jwt show @token.txt                # a token in a file
+jwt show --env ACCESS_TOKEN        # a token in an environment variable
+jwt show --creds user.creds        # the JWT block of a NATS creds file
 
 jwt verify --key issuer.pem @token.txt
 jwt verify --issuer https://accounts.example.com --aud my-client @id_token
@@ -87,8 +87,8 @@ jwt jwk convert --format pem key.pub.jwk
 jwt b64u -d <<< 'eyJhbGciOiJFZDI1NTE5In0'
 ```
 
-A bare token argument implies `decode`. With no arguments, `jwt` reads stdin
-unless stdin is a terminal.
+`show` is an alias of `decode`. A command is always needed: `jwt TOKEN`
+alone is an error, so that a token can never be mistaken for a command.
 
 **Keep tokens off the command line where you can:** other users can read it
 with `ps(1)`. Prefer `-` (stdin), `@FILE` or `--env VAR`. Secrets (HMAC keys,
