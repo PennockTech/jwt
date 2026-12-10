@@ -1,0 +1,67 @@
+---
+name: jwt
+description: Decode, verify and sign JSON Web Tokens (JWS/JWT) with the jwt command-line tool, including OIDC/JWKS verification, NATS JWTs and nkeys, and post-quantum ML-DSA and SLH-DSA. Use when inspecting or checking a JWT, an ID or access token, a JWK or JWK Set, a NATS creds file or nkey, or when a script must decide whether a token is valid.
+---
+
+# jwt
+
+`jwt` decodes, verifies and signs JSON Web Tokens. This file comes from
+`jwt help skill` in jwt {{VERSION}}; regenerate it when jwt is upgraded.
+
+## Rules
+
+- **`decode` never verifies.** Only `jwt verify` checks a signature. Never
+  report a token as valid from `decode` output.
+- **Judge by the exit code, not by reading the output.** 0 means the
+  signature verified against a key you chose and the claims are valid. 8
+  means it verified only against a key the token itself named: say so, and
+  pin the issuer (`--iss`, `--issuer-nkey`) for a real answer.
+- **Never put a secret on the command line.** HMAC keys go in
+  `--secret-file FILE` or `--secret-env VAR`; private keys and nkey seeds in
+  files. jwt refuses key material in arguments, and it is then in the shell
+  history: tell the user to replace the key.
+- **Prefer `@FILE`, `-` (stdin) or `--env VAR` to a token argument**, which
+  other users can see with ps(1).
+- Do not print private keys or seeds back to the user. `jwk convert
+  --private`, `nkey export --private`, `keygen` and `nkey gen` emit private
+  material: use `--out FILE` (created 0600) instead of stdout.
+- Do not pass `--allow-weak-crypto`, `--allow-none`, `--ignore-exp`,
+  `--ignore-unknown-crit` or `--insecure-http` unless the user asked for
+  exactly that.
+
+## Commands
+
+```
+jwt decode [TOKEN|-|@FILE]              show header and claims; never verifies
+jwt verify KEY-SOURCE [EXPECTATIONS] [TOKEN|-|@FILE]
+jwt sign --key FILE [--iat] [--exp 1h] [PAYLOAD-FILE|-]
+jwt keygen --alg ALG --out FILE [--public-out FILE]
+jwt jwk thumbprint|public|convert [FILE|-]
+jwt jwks show FILE|URL | --issuer URL
+jwt nkey gen|public|inspect|export|import ...
+jwt base64url [-d] [FILE|-]
+jwt help [COMMAND|TOPIC]
+```
+
+Key sources for verify: `--key FILE` (JWK, JWK Set, PEM, DER),
+`--secret-file`/`--secret-env` (HMAC), `--jwks URL|FILE`, `--issuer URL`
+(OIDC discovery). NATS JWTs need none, but then exit 8 unless
+`--issuer-nkey NKEY|FILE` or `--issuer-nkey-seed FILE` pins the issuer.
+
+Expectations: `--aud`, `--iss`, `--sub`, `--typ`, `--require CLAIM`,
+`--leeway DUR`.
+
+## Output
+
+- When stdout is not a terminal, output is plain JSON: the header, then the
+  payload, as two documents (`--envelope` for one object, `-H` for the
+  payload only). Warnings and the verdict go to stderr.
+- `--jsonc` adds `//` comments: times, key descriptions, warnings.
+- `-q` (verify) prints nothing but errors; use the exit code.
+- `--diagnose` (verify) says which likely mistake would have verified.
+
+## Exit codes
+
+{{EXIT_CODES}}
+
+More: `jwt help topics`, `jwt help COMMAND`.

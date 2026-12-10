@@ -1,0 +1,22 @@
+Giving jwt a token
+
+decode and verify read tokens from:
+
+  TOKEN           an argument: the token itself
+  -               stdin (also the default, when stdin is not a terminal)
+  @FILE           a file
+  -f FILE ...     every argument is a file (--files)
+  -u URL ...      every argument is a URL to fetch, https only (--urls)
+  --env VAR       an environment variable
+  --creds FILE    the JWT block of a NATS-style creds file
+
+A file or stdin may hold several tokens, one per line, and each is
+processed.  Surrounding whitespace and a leading "Bearer " are ignored.
+A bare token argument implies decode: "jwt TOKEN" is "jwt decode TOKEN".
+
+Prefer stdin, @FILE or --env to a token argument: on most systems any
+user can read a command line with ps(1).  Secrets (HMAC keys, seeds,
+private keys) are never accepted on the command line at all; see
+"jwt help secrets".
+
+Files and stdin are read up to 64 MiB.

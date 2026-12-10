@@ -147,6 +147,13 @@ strings that is a `\uXXXX` escape, so the value is unchanged.
 | `jwks [show]` | Show a JWK Set from a file, a URL or an issuer, with each key annotated. |
 | `nkey gen\|public\|inspect\|export\|import` | NATS nkeys: generate, derive public keys and IDs, describe, and convert to and from JWK or PEM. |
 | `base64url` (`b64u`) | Encode or decode base64url (with `--std`, `--pad` and `--pem` for the other dialects). |
+| `help [COMMAND\|TOPIC]` | A command's options (as `COMMAND -h`), or a topic: `exit-codes`, `input`, `secrets`, `skill`; `jwt help topics` lists them. |
+
+`jwt help skill` prints an [Agent Skill](https://agentskills.io) (`SKILL.md`)
+that teaches an AI agent to use `jwt` safely: judge by the exit code,
+never treat `decode` as verification, keep secrets off the command line.
+Save it in your agent's skills directory as `jwt/SKILL.md`, and regenerate
+it after upgrading.
 
 Options follow getopt conventions:
 
@@ -259,8 +266,7 @@ Problems found anywhere appear as comments with a capitalised prefix:
 
 | Code | Meaning |
 |---|---|
-| 0 | OK |
-| 1 | (unused: too many things exit 1 for no particular reason) |
+| 0 | OK: for verify, the signature verified against a key you chose, and the claims are valid |
 | 2 | Malformed token or input |
 | 3 | The signature did not verify |
 | 4 | The claims are invalid (expired, wrong audience, …) |
@@ -270,6 +276,10 @@ Problems found anywhere appear as comments with a capitalised prefix:
 | 8 | The signature verified, but against a key the token itself chose (`--issuer-from-token`, NATS without `--issuer-nkey`); pin the issuer for 0 |
 | 64 | Usage error (`EX_USAGE`) |
 | 74 | Writing the output failed (`EX_IOERR`), including an `--out` file that already exists |
+
+1 is never used: too many things exit 1 for no particular reason. With
+several tokens, the exit code is the first failure's. `jwt help exit-codes`
+prints this table.
 
 ## Signing
 
