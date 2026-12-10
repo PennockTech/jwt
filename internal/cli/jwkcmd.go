@@ -6,7 +6,6 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
-	"io"
 	"strconv"
 	"strings"
 
@@ -25,7 +24,7 @@ func readKeyInput(env *Env, pos []string) ([]*jwk.Key, string, error) {
 	case len(pos) > 1:
 		return nil, "", fmt.Errorf("at most one key file")
 	case len(pos) == 0 || pos[0] == "-":
-		data, err = io.ReadAll(io.LimitReader(env.Stdin, 16<<20))
+		data, err = readStdin(env)
 	default:
 		src = pos[0]
 		data, err = readNamed(env, src)
@@ -51,15 +50,21 @@ func runJWK(env *Env, args []string) int {
 	switch sub {
 	case "thumbprint", "public", "convert":
 	default:
-		fmt.Fprint(env.Stderr, `Usage: jwt jwk thumbprint [FILE|-]
-       jwt jwk public  [--format jwk|pem] [FILE|-]
-       jwt jwk convert [--format jwk|pem] [--private] [FILE|-]
+		help := sub == "-h" || sub == "--help" || sub == "help"
+		w := env.Stderr
+		if help {
+			w = env.Stdout
+		}
+		fmt.Fprint(w, `Usage: jwt jwk thumbprint [FILE|-]
+       jwt jwk public  [--format jwk|pem] [--out FILE] [FILE|-]
+       jwt jwk convert [--format jwk|pem] [--private] [--out FILE] [FILE|-]
 
 Keys may be JWK, JWK Set, PEM or DER.  thumbprint prints each key's
 RFC 7638 SHA-256 thumbprint; public strips private material; convert
-changes format (keeping private material only with --private).
+changes format (keeping private material only with --private).  --out
+writes a new file, created 0600, instead of stdout.
 `)
-		if sub == "-h" || sub == "--help" || sub == "help" {
+		if help {
 			return ExitOK
 		}
 		return ExitUsage
@@ -67,8 +72,10 @@ changes format (keeping private material only with --private).
 	fs := newFlags(env, "jwk "+sub, "[options] [FILE|-]")
 	format := "jwk"
 	private := false
+	out := ""
 	if sub != "thumbprint" {
 		fs.StringVar(&format, "format", "jwk", "output format: jwk or pem")
+		fs.StringVar(&out, "out", "", "write to `FILE` (created 0600; never overwritten) instead of stdout")
 	}
 	if sub == "convert" {
 		fs.BoolVar(&private, "private", false, "keep private key material")
@@ -108,6 +115,13 @@ changes format (keeping private material only with --private).
 	}
 
 	var jwks [][]byte
+	var buf []byte
+	defer func() {
+		clear(buf)
+		for _, b := range jwks {
+			clear(b)
+		}
+	}()
 	for _, k := range keys {
 		if !private && k.KTY == "oct" {
 			warnf(env, "jwk: skipping an HMAC secret: it has no public form")
@@ -119,7 +133,8 @@ changes format (keeping private material only with --private).
 				warnf(env, "jwk: %s: %v", k.Label(), err)
 				return ExitUnsupported
 			}
-			_, _ = env.Stdout.Write(b)
+			buf = append(buf, b...)
+			clear(b)
 			continue
 		}
 		b, err := jwk.Marshal(k.Key, k.KID, k.Alg, k.Use, private)
@@ -132,9 +147,13 @@ changes format (keeping private material only with --private).
 	switch {
 	case format == "pem":
 	case len(jwks) == 1:
-		fmt.Fprintf(env.Stdout, "%s\n", jwks[0])
+		buf = append(jwks[0], '\n')
 	case len(jwks) > 1:
-		fmt.Fprintf(env.Stdout, "{\"keys\":[%s]}\n", bytes.Join(jwks, []byte(",")))
+		buf = append(append([]byte(`{"keys":[`), bytes.Join(jwks, []byte(","))...), "]}\n"...)
+	}
+	if err := writeOut(env, out, buf); err != nil {
+		warnf(env, "jwk: %v", err)
+		return ExitIOErr
 	}
 	return ExitOK
 }
@@ -219,7 +238,7 @@ func runJWKS(env *Env, args []string) int {
 		leading = append(leading, fmt.Sprintf("JWK Set <%s> (%s)", pos[0], how))
 		data = doc.Body
 	case pos[0] == "-":
-		data, err = io.ReadAll(io.LimitReader(env.Stdin, 16<<20))
+		data, err = readStdin(env)
 	default:
 		data, err = readNamed(env, pos[0])
 		leading = append(leading, "JWK Set "+pos[0])

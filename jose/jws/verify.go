@@ -71,6 +71,10 @@ type Result struct {
 	// Warnings are ALL-CAPS-prefixed notes about things accepted only
 	// because of a policy override, or otherwise worth flagging.
 	Warnings []string
+	// HeaderWarnings are warnings about header members (a deprecated or
+	// draft alg, an ignored crit), which a display of the header already
+	// shows beside the member.
+	HeaderWarnings []string
 	// Rejected explains keys that were candidates but not used.
 	Rejected []string
 }
@@ -133,9 +137,9 @@ func Verify(t *Token, keys []*jwk.Key, p Policy) (*Result, error) {
 	if herr != nil {
 		return nil, herr
 	}
-	res.Warnings = append(res.Warnings, w...)
+	res.HeaderWarnings = append(res.HeaderWarnings, w...)
 	if a.Status == alg.Deprecated {
-		res.Warnings = append(res.Warnings, "DEPRECATED: alg "+a.Name+": "+a.Note)
+		res.HeaderWarnings = append(res.HeaderWarnings, "DEPRECATED: alg "+a.Name+": "+a.Note)
 	}
 	if a.Family == alg.FamNone {
 		if !p.AllowNone {
@@ -189,7 +193,7 @@ func Verify(t *Token, keys []*jwk.Key, p Policy) (*Result, error) {
 			res.Warnings = append(res.Warnings, "WEAK: "+as.Reason+" (accepted: --allow-weak-crypto)")
 		}
 		if a.Status == alg.Draft {
-			res.Warnings = append(res.Warnings, a.Note)
+			res.HeaderWarnings = append(res.HeaderWarnings, a.Note)
 		}
 		return res, nil
 	}

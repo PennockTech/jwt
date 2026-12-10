@@ -22,7 +22,8 @@ func TestKeyLikeArguments(t *testing.T) {
 		typo[len(typo)-3] = 'A'
 	}
 	pem := "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n-----END PRIVATE KEY-----"
-	for _, secret := range []string{string(seed), string(typo), pem, `{"kty":"oct","k":"c2VjcmV0"}`} {
+	creds := "-----BEGIN NATS USER JWT-----\neyJ0eXAiOiJKV1QifQ.e30.sig\n------END NATS USER JWT------\n\n-----BEGIN USER NKEY SEED-----\n" + string(seed) + "\n------END USER NKEY SEED------\n"
+	for _, secret := range []string{string(seed), string(typo), pem, `{"kty":"oct","k":"c2VjcmV0"}`, creds} {
 		for _, args := range [][]string{
 			{"nkey", "inspect", secret},
 			{"verify", "--key", secret, "x.y.z"},
@@ -37,7 +38,7 @@ func TestKeyLikeArguments(t *testing.T) {
 			if r.code == ExitOK || !strings.Contains(r.stderr, "looks like private key material") {
 				t.Errorf("%v: got %d\n%s", args[:2], r.code, r.stderr)
 			}
-			if strings.Contains(r.stdout+r.stderr, strings.SplitN(secret, "\n", 2)[0][:20]) && !strings.HasPrefix(secret, "-----") && !strings.HasPrefix(secret, "{") {
+			if strings.Contains(r.stdout+r.stderr, string(seed[5:25])) || strings.Contains(r.stdout+r.stderr, string(typo[5:25])) || strings.Contains(r.stdout+r.stderr, "MC4CAQAw") {
 				t.Errorf("%v: echoed the value\n%s", args[:2], r.stderr)
 			}
 		}

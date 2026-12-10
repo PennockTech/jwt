@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/url"
 	"regexp"
 	"strings"
@@ -57,9 +56,9 @@ func (o *inputOpts) gather(env *Env, args []string) []tokenSource {
 			}
 			out = append(out, splitContent(label, body, o.creds)...)
 		case a == "-":
-			b, err := io.ReadAll(io.LimitReader(env.Stdin, 64<<20))
+			b, err := readStdin(env)
 			if err != nil {
-				out = append(out, tokenSource{label: "stdin", err: err})
+				out = append(out, tokenSource{label: "input", err: err})
 				continue
 			}
 			out = append(out, splitContent("stdin", b, o.creds)...)

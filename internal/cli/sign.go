@@ -6,7 +6,6 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
-	"io"
 	"strconv"
 	"strings"
 	"time"
@@ -281,7 +280,7 @@ func runSign(env *Env, args []string) int {
 		if len(pos) == 0 && env.StdinIsTTY {
 			return usage("no payload: give a file, or pipe the JSON on stdin")
 		}
-		payload, err = io.ReadAll(io.LimitReader(env.Stdin, 64<<20))
+		payload, err = readStdin(env)
 	default:
 		payload, err = readNamed(env, pos[0])
 	}
@@ -431,7 +430,8 @@ func runSign(env *Env, args []string) int {
 	t, err := jws.Parse(token)
 	if err == nil {
 		pub := key.Public()
-		pub.Alg = a.Name
+		// The header's kid may come from --kid or --header-file, not the key.
+		pub.Alg, pub.KID = a.Name, t.Header.KID
 		_, err = jws.Verify(t, []*jwk.Key{pub}, jws.Policy{
 			AllowWeak: true, IgnoreUnknownCrit: true, Options: alg.Options{MLDSAContext: mldsaCtx},
 		})

@@ -125,6 +125,11 @@ Options follow getopt conventions:
 - Options may come after operands. `--` ends the options, and `-` means
   stdin.
 - `-h` or `--help` lists a command's options.
+- An option value may not be empty, and an option that is not marked
+  repeatable may be given only once: `--iss a --iss b` is an error, not
+  "the last one wins".
+- Files and stdin are read up to 64 MiB; larger input is an error, never
+  silently truncated.
 
 These display options apply to `decode` and `verify`:
 
@@ -192,6 +197,11 @@ HMAC keys with `--key`, `--secret-file` or `--secret-env`.
   - `--aud`, `--iss`, `--sub` and `--typ` set expectations (`--typ` follows
     RFC 9068, e.g. `at+jwt`).
   - `--require CLAIM` demands a claim's presence.
+  - `aud` must be a string or an array of strings; `null` matches nothing.
+  - A payload that is not a JSON object (such as the RFC 9964 examples) is a
+    JWS but not a JWT: it verifies with a `NO CLAIMS CHECKED` warning, unless
+    claims were expected. A payload that starts like an object but is not
+    valid JSON fails.
 - **`--diagnose`.** After a failure, this retries likely mistakes and reports
   any that would have verified. It never accepts the token. It tries:
   - the other ML-DSA context;
@@ -218,7 +228,7 @@ Problems found anywhere appear as comments with a capitalised prefix:
 | 7 | Refused by policy (weak key, unknown `crit`, `none`, draft algorithm) |
 | 8 | The signature verified, but against a key the token itself chose (`--issuer-from-token`, NATS without `--issuer-nkey`); pin the issuer for 0 |
 | 64 | Usage error (`EX_USAGE`) |
-| 74 | Writing the output failed (`EX_IOERR`) |
+| 74 | Writing the output failed (`EX_IOERR`), including an `--out` file that already exists |
 
 ## Signing
 
@@ -327,7 +337,7 @@ jwt nkey gen account --alg ML-DSA-44 --out account.nk --public-out account.pub
 jwt nkey public account.nk          # full public key
 jwt nkey public --id account.nk     # the ID that iss and sub hold
 jwt nkey inspect account.nk         # kind, role, algorithm, keys, JWK thumbprint
-jwt nkey export --private account.nk > account.jwk   # usable with jwt sign
+jwt nkey export --private --out account.jwk account.nk   # usable with jwt sign
 jwt nkey import --role account --private account.jwk # back to a seed
 ```
 

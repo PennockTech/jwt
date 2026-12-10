@@ -2,6 +2,7 @@
 package main
 
 import (
+	"io"
 	"net/http"
 	"os"
 	"time"
@@ -25,7 +26,7 @@ func main() {
 		StdoutIsTTY: isTTY(os.Stdout),
 		StdinIsTTY:  isTTY(os.Stdin),
 		HTTPClient:  &http.Client{Timeout: 30 * time.Second},
-		ReadFile:    os.ReadFile,
+		ReadFile:    readCapped,
 		CacheDir:    os.UserCacheDir,
 		WriteFile:   writeNew,
 	}))
@@ -38,9 +39,32 @@ func writeNew(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		return err
+	_, err = f.Write(data)
+	if cerr := f.Close(); err == nil {
+		err = cerr
 	}
-	return f.Close()
+	if err != nil {
+		// A partial key file is useless, and would block a retry.
+		_ = os.Remove(path)
+	}
+	return err
+}
+
+// readCapped reads a file of at most cli.MaxInput bytes, so that a name
+// such as /dev/zero cannot exhaust memory.
+func readCapped(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	b, err := io.ReadAll(io.LimitReader(f, cli.MaxInput+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > cli.MaxInput {
+		clear(b)
+		return nil, &os.PathError{Op: "read", Path: path, Err: cli.ErrTooLarge}
+	}
+	return b, nil
 }

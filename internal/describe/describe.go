@@ -174,6 +174,9 @@ func Claims(times Patterns, c Clock) jsonc.Annotator {
 type HeaderContext struct {
 	// UnknownCrit lists crit names we do not implement.
 	UnknownCrit []string
+	// Verifying is set by verify, with IgnoreUnknownCrit if it was asked
+	// to accept unknown crit names.
+	Verifying, IgnoreUnknownCrit bool
 	// MatchedKey describes the verifying key, when verification succeeded.
 	MatchedKey string
 	// EmbeddedJWK and X5C are the header's "jwk" and "x5c" values, if any.
@@ -229,7 +232,13 @@ func Header(times Patterns, c Clock, hc HeaderContext) jsonc.Annotator {
 			_ = json.Unmarshal(raw, &name)
 			for _, u := range hc.UnknownCrit {
 				if u == name {
-					return []string{fmt.Sprintf("WARNING: UNKNOWN CRIT %q IGNORED", name)}
+					switch {
+					case hc.IgnoreUnknownCrit:
+						return []string{fmt.Sprintf("WARNING: UNKNOWN CRIT %q IGNORED (--ignore-unknown-crit)", name)}
+					case hc.Verifying:
+						return []string{fmt.Sprintf("WARNING: UNKNOWN CRIT %q: not implemented by this tool, so the token is refused", name)}
+					}
+					return []string{fmt.Sprintf("WARNING: UNKNOWN CRIT %q: not implemented by this tool; verify refuses the token without --ignore-unknown-crit", name)}
 				}
 			}
 			return nil
@@ -260,7 +269,7 @@ func Header(times Patterns, c Clock, hc HeaderContext) jsonc.Annotator {
 			}
 			return notes
 		case "x5c":
-			return append([]string{"WARNING: EMBEDDED CERTIFICATE CHAIN; trusted only if it chains to a --ca root"}, x5cNotes(hc.X5C)...)
+			return append([]string{"WARNING: EMBEDDED CERTIFICATE CHAIN chosen by the token's author; never trusted for verification"}, x5cNotes(hc.X5C)...)
 		case "enc":
 			return []string{"JWE content encryption; this tool does not decrypt"}
 		}

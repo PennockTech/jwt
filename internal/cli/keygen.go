@@ -90,16 +90,14 @@ func runKeygen(env *Env, args []string) int {
 			return ExitUnsupported
 		}
 	}
-	if out == "" {
-		_, _ = env.Stdout.Write(priv)
-	} else if err := env.WriteFile(out, priv); err != nil {
+	if err := writeOut(env, out, priv); err != nil {
 		warnf(env, "keygen: %v", err)
-		return ExitKey
+		return ExitIOErr
 	}
 	if pubOut != "" {
-		if err := env.WriteFile(pubOut, pub); err != nil {
+		if err := writeOut(env, pubOut, pub); err != nil {
 			warnf(env, "keygen: %v", err)
-			return ExitKey
+			return ExitIOErr
 		}
 	}
 	if out != "" {

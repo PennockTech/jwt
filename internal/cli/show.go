@@ -81,6 +81,9 @@ type view struct {
 	// status lines (eg the verification result) are leading comments in
 	// JSONC and always go to stderr in plain-JSON mode.
 	status []string
+	// headerStatus are status lines about header members, shown only when
+	// the header (whose comments carry them) is not.
+	headerStatus []string
 	// extra comments for members, keyed by JSON Pointer from the envelope
 	// root ("/header/typ", "/payload/aud").
 	extra map[string][]string
@@ -126,6 +129,13 @@ func payloadDoc(b []byte) ([]byte, string) {
 // show renders one parsed token.
 func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 	w := env.Stdout
+	if d.noHeader || d.raw || !d.comments {
+		// Plain JSON routes the header's warning comments to stderr, but
+		// only when the header is shown.
+		if d.noHeader || d.raw {
+			v.status = append(v.status, v.headerStatus...)
+		}
+	}
 	if d.raw || !d.comments {
 		for _, l := range v.status {
 			if v.label != "" {
@@ -225,8 +235,11 @@ func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 		}
 		notes = p.Notes
 	} else {
+		// docLeading goes before the first document only; leading itself
+		// is kept for the stderr routing below.
+		docLeading := slices.Clip(leading)
 		if !d.noHeader {
-			hl := append(leading, "JOSE header")
+			hl := append(docLeading, "JOSE header")
 			if headerNote != "" {
 				hl = append(hl, headerNote)
 			}
@@ -235,14 +248,14 @@ func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 				return err
 			}
 			notes = append(notes, prefixNotes(p.Notes, "header")...)
-			leading = nil
+			docLeading = nil
 		}
 		if t.JWE {
 			if d.comments {
 				out.WriteString("// encrypted (JWE); payload not shown\n")
 			}
 		} else {
-			pl := append(leading, "payload")
+			pl := append(docLeading, "payload")
 			if t.PayloadIsJSONObject() {
 				pl[len(pl)-1] = "JWT claims"
 			}

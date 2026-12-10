@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"regexp"
 	"strings"
@@ -24,14 +25,23 @@ import (
 // jwkPrivateRE matches the private members of a JWK.
 var jwkPrivateRE = regexp.MustCompile(`"(d|k|p|q|dp|dq|qi|priv)"\s*:`)
 
-// keyLike reports whether s looks like private key material: an nkey seed
-// or encoded private key (even with a typo in it), PEM armour for a
-// private key, or a JWK with private members.
+// keyLike reports whether s looks like private key material, or holds
+// some: an nkey seed or encoded private key (even with a typo in it), PEM
+// armour for a private key or a seed (as in a NATS creds file), or a JWK
+// with private members.
 func keyLike(s string) bool {
 	t := strings.TrimSpace(s)
-	return nats.LooksLikeSeed(t) ||
-		strings.Contains(t, "PRIVATE KEY") ||
-		strings.HasPrefix(t, "{") && jwkPrivateRE.MatchString(t)
+	if strings.Contains(t, "PRIVATE KEY") || strings.Contains(t, "NKEY SEED") ||
+		strings.HasPrefix(t, "{") && jwkPrivateRE.MatchString(t) {
+		return true
+	}
+	// A seed among other words: a creds file pasted with "$(cat …)".
+	for w := range strings.FieldsSeq(t) {
+		if nats.LooksLikeSeed(w) {
+			return true
+		}
+	}
+	return false
 }
 
 // errKeyLikeArg reports a command-line value that looks like key material.
@@ -52,6 +62,42 @@ func readNamed(env *Env, name string) ([]byte, error) {
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}
 	return b, nil
+}
+
+// MaxInput is the most that any input (a file, stdin) may hold.
+const MaxInput = 64 << 20
+
+// ErrTooLarge reports input over MaxInput.
+var ErrTooLarge = fmt.Errorf("larger than %d MiB", MaxInput>>20)
+
+// readStdin reads stdin, failing rather than truncating past MaxInput.
+func readStdin(env *Env) ([]byte, error) {
+	b, err := io.ReadAll(io.LimitReader(env.Stdin, MaxInput+1))
+	if err != nil {
+		return nil, fmt.Errorf("stdin: %w", err)
+	}
+	if len(b) > MaxInput {
+		clear(b)
+		return nil, fmt.Errorf("stdin: %w", ErrTooLarge)
+	}
+	return b, nil
+}
+
+// writeOut writes data to the file named by an --out option, created 0600
+// and never overwriting, or to stdout if path is empty.  A failure is
+// ExitIOErr.
+func writeOut(env *Env, path string, data []byte) error {
+	if path == "" {
+		_, err := env.Stdout.Write(data)
+		return err
+	}
+	if err := env.WriteFile(path, data); err != nil {
+		if pe, ok := errors.AsType[*fs.PathError](err); ok {
+			err = pe.Err
+		}
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return nil
 }
 
 // envNameRE matches a portable environment variable name.

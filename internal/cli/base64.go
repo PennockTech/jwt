@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/pem"
 	"fmt"
-	"io"
 	"strings"
 
 	"go.pennock.tech/jwt/internal/b64"
@@ -33,7 +32,7 @@ func runBase64(env *Env, args []string) int {
 	}
 	var in []byte
 	if len(pos) == 0 || pos[0] == "-" {
-		in, err = io.ReadAll(env.Stdin)
+		in, err = readStdin(env)
 	} else {
 		in, err = readNamed(env, pos[0])
 	}

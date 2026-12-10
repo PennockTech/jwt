@@ -210,7 +210,7 @@ func TestNegativeCases(t *testing.T) {
 			t.Fatalf("got %v", err)
 		}
 		res, err := verifyErr(t, tok, nil, jws.Policy{AllowNone: true})
-		if err != nil || !strings.Contains(strings.Join(res.Warnings, " "), "UNSECURED") {
+		if err != nil || !strings.Contains(strings.Join(append(res.Warnings, res.HeaderWarnings...), " "), "UNSECURED") {
 			t.Fatalf("allow-none: %v %v", res, err)
 		}
 	})
@@ -236,7 +236,7 @@ func TestNegativeCases(t *testing.T) {
 			t.Fatalf("got %v", err)
 		}
 		res, err := verifyErr(t, tok, []*jwk.Key{rsaPub}, jws.Policy{IgnoreUnknownCrit: true})
-		if err != nil || !strings.Contains(strings.Join(res.Warnings, " "), `UNKNOWN CRIT "exp-x" IGNORED`) {
+		if err != nil || !strings.Contains(strings.Join(append(res.Warnings, res.HeaderWarnings...), " "), `UNKNOWN CRIT "exp-x" IGNORED`) {
 			t.Fatalf("ignore-unknown-crit: %v %v", res, err)
 		}
 		tok = makeToken(t, mustLookup(t, "RS256"), rsaKey, `{"alg":"RS256","crit":["alg"]}`, `{}`)
@@ -277,7 +277,7 @@ func TestNegativeCases(t *testing.T) {
 			t.Fatalf("got %v", err)
 		}
 		res, err := verifyErr(t, tok, []*jwk.Key{k}, jws.Policy{AllowWeak: true})
-		if err != nil || !strings.Contains(strings.Join(res.Warnings, " "), "WEAK:") {
+		if err != nil || !strings.Contains(strings.Join(append(res.Warnings, res.HeaderWarnings...), " "), "WEAK:") {
 			t.Fatalf("allow-weak: %v %v", res, err)
 		}
 	})
@@ -293,7 +293,7 @@ func TestNegativeCases(t *testing.T) {
 		k, _ := jwk.FromGoKey(alg.PublicOf(priv))
 		tok := makeToken(t, mustLookup(t, "SLH-DSA-SHA2-128s"), priv, `{"alg":"SLH-DSA-SHA2-128s"}`, `{}`)
 		res, err := verifyErr(t, tok, []*jwk.Key{k}, jws.Policy{})
-		if err != nil || !strings.Contains(strings.Join(res.Warnings, " "), "DRAFT:") {
+		if err != nil || !strings.Contains(strings.Join(append(res.Warnings, res.HeaderWarnings...), " "), "DRAFT:") {
 			t.Fatalf("draft accepted by default with warning: %v %v", res, err)
 		}
 		if _, err := verifyErr(t, tok, []*jwk.Key{k}, jws.Policy{NoDraftAlgs: true}); jws.KindOf(err) != jws.KindPolicy {
@@ -329,7 +329,7 @@ func TestNegativeCases(t *testing.T) {
 		k, _ := jwk.FromGoKey(ed.Public())
 		tok := makeToken(t, mustLookup(t, "EdDSA"), ed, `{"alg":"EdDSA"}`, `{}`)
 		res, err := verifyErr(t, tok, []*jwk.Key{k}, jws.Policy{})
-		if err != nil || !strings.Contains(strings.Join(res.Warnings, " "), "DEPRECATED:") {
+		if err != nil || !strings.Contains(strings.Join(append(res.Warnings, res.HeaderWarnings...), " "), "DEPRECATED:") {
 			t.Fatalf("got %v %v", res, err)
 		}
 	})

@@ -48,7 +48,6 @@ func TestOptParse(t *testing.T) {
 		// A long name with one dash is short options: -key is -k ey.
 		{[]string{"-key", "K"}, []string{"K"}, func(f *optFixture) bool { return slices.Equal(f.keys, stringList{"ey"}) }},
 		{[]string{"--key=K1", "--key", "K2"}, nil, func(f *optFixture) bool { return slices.Equal(f.keys, stringList{"K1", "K2"}) }},
-		{[]string{"--key="}, nil, func(f *optFixture) bool { return slices.Equal(f.keys, stringList{""}) }},
 		{[]string{"--alg", "-x"}, nil, func(f *optFixture) bool { return f.alg == "-x" }},
 		{[]string{"--leeway", "-5m"}, nil, func(f *optFixture) bool { return f.leeway == -5*time.Minute }},
 		{[]string{"-k", "-"}, nil, func(f *optFixture) bool { return slices.Equal(f.keys, stringList{"-"}) }},
@@ -151,5 +150,27 @@ func TestOptAliasPanics(t *testing.T) {
 			}()
 			newOptFixture().s.alias(c.short, c.long)
 		}()
+	}
+}
+
+func TestSingleValueOptions(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		msg  string
+	}{
+		{[]string{"verify", "--iss", "a", "--iss", "b", "x.y.z"}, "option --iss given more than once"},
+		{[]string{"verify", "--iss=", "x.y.z"}, "option --iss needs a non-empty value"},
+		{[]string{"verify", "--aud=", "x.y.z"}, "option --aud needs a non-empty value"},
+		{[]string{"verify", "--alg", "", "x.y.z"}, "option --alg needs a non-empty value"},
+		{[]string{"verify", "-k", "", "x.y.z"}, "option -k needs a non-empty value"},
+	} {
+		r := runCLI(t, "", false, nil, c.args...)
+		if r.code != ExitUsage || !strings.Contains(r.stderr, c.msg) {
+			t.Errorf("%q: got %d %s", c.args, r.code, r.stderr)
+		}
+	}
+	// Repeatable options may repeat.
+	if r := runCLI(t, "", false, nil, "verify", "--aud", "a", "--aud", "b", "x.y.z"); strings.Contains(r.stderr, "more than once") {
+		t.Errorf("repeatable: %s", r.stderr)
 	}
 }

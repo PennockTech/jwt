@@ -4,6 +4,7 @@
 package claims
 
 import (
+	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
@@ -46,7 +47,8 @@ func (f Failure) String() string { return f.Pointer + ": " + f.Msg }
 
 // Validate checks the claims in payload (and the header's typ) against e.
 // A payload that is not a JSON object passes only when nothing is
-// expected of it.
+// expected of it (see IsClaimsSet), unless it starts like one: then it is
+// malformed, and parsers may disagree about what claims it holds.
 func Validate(headerTyp string, payload []byte, e Expect) []Failure {
 	var out []Failure
 	add := func(ptr, format string, args ...any) {
@@ -62,9 +64,11 @@ func Validate(headerTyp string, payload []byte, e Expect) []Failure {
 	}
 
 	expectsClaims := len(e.Audience) > 0 || e.Issuer != "" || e.Subject != "" || len(e.Require) > 0
-	v := jsontext.Value(payload)
-	if !v.IsValid(jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true)) || v.Kind() != '{' {
-		if expectsClaims {
+	if !IsClaimsSet(payload) {
+		switch {
+		case bytes.HasPrefix(bytes.TrimLeft(payload, " \t\r\n"), []byte("{")):
+			add("/payload", "payload starts like a JSON object but is not valid JSON, so its claims cannot be checked")
+		case expectsClaims:
 			add("/payload", "payload is not a JSON object, so has no claims")
 		}
 		return out
@@ -152,24 +156,44 @@ func NumericDate(raw jsontext.Value) (time.Time, error) {
 	return time.Unix(int64(whole), int64(frac*1e9)), nil
 }
 
+// IsClaimsSet reports whether payload is a JSON object, which a JWT's
+// claims set must be.
+func IsClaimsSet(payload []byte) bool {
+	v := jsontext.Value(payload)
+	return v.IsValid(jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true)) && v.Kind() == '{'
+}
+
 // audience decodes aud, which is a string or an array of strings.  It
 // returns nil, nil when aud is absent.
 func audience(raw jsontext.Value) ([]string, error) {
 	if raw == nil {
 		return nil, nil
 	}
-	var one string
-	if json.Unmarshal(raw, &one) == nil {
+	bad := fmt.Errorf("aud must be a string or an array of strings")
+	switch raw.Kind() {
+	case '"':
+		var one string
+		if json.Unmarshal(raw, &one) != nil {
+			return nil, bad
+		}
 		return []string{one}, nil
-	}
-	var many []string
-	if json.Unmarshal(raw, &many) == nil {
-		if many == nil {
-			many = []string{}
+	case '[':
+		var elems []jsontext.Value
+		if json.Unmarshal(raw, &elems) != nil {
+			return nil, bad
+		}
+		many := []string{}
+		for _, el := range elems {
+			var s string
+			if el.Kind() != '"' || json.Unmarshal(el, &s) != nil {
+				return nil, bad
+			}
+			many = append(many, s)
 		}
 		return many, nil
 	}
-	return nil, fmt.Errorf("aud must be a string or an array of strings")
+	// Including null, which json would otherwise read as "".
+	return nil, bad
 }
 
 func normType(t string) string {

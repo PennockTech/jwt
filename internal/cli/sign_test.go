@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"go.pennock.tech/jwt/internal/b64"
 )
 
 // runMem is runCLI with an in-memory WriteFile that refuses to overwrite.
@@ -210,7 +212,7 @@ func TestKeygenAndJWK(t *testing.T) {
 		}
 	}
 	// Never overwrite.
-	if r := runMem(t, files, "", "keygen", "--alg", "Ed25519", "--out", "ES256K.jwk"); r.code != ExitKey || !strings.Contains(r.stderr, "exist") {
+	if r := runMem(t, files, "", "keygen", "--alg", "Ed25519", "--out", "ES256K.jwk"); r.code != ExitIOErr || !strings.Contains(r.stderr, "exist") {
 		t.Errorf("overwrite: %d %s", r.code, r.stderr)
 	}
 	for _, c := range []struct {
@@ -263,5 +265,33 @@ func TestJWKSShow(t *testing.T) {
 	}
 	if r := runMem(t, files, "", "jwks"); r.code != ExitUsage {
 		t.Errorf("no args: %d", r.code)
+	}
+}
+
+// TestSignHeaderKid: a kid from --header-file or --kid that differs from
+// the key's own kid must not break the self-check.
+func TestSignHeaderKid(t *testing.T) {
+	kg := runMem(t, nil, "", "keygen", "--alg", "ES256")
+	if kg.code != ExitOK {
+		t.Fatalf("keygen: %d %s", kg.code, kg.stderr)
+	}
+	files := map[string][]byte{
+		"k.jwk":    []byte(kg.stdout),
+		"hdr.json": []byte(`{"kid":"other"}`),
+		"p.json":   []byte(`{"sub":"x"}`),
+	}
+	for _, args := range [][]string{
+		{"sign", "-k", "k.jwk", "--header-file", "hdr.json", "p.json"},
+		{"sign", "-k", "k.jwk", "--kid", "other", "p.json"},
+	} {
+		r := runMem(t, files, "", args...)
+		if r.code != ExitOK {
+			t.Errorf("%v: %d %s", args[3:5], r.code, r.stderr)
+			continue
+		}
+		h, _ := b64.DecodeStrict(strings.SplitN(r.stdout, ".", 2)[0])
+		if !strings.Contains(string(h), `"kid":"other"`) {
+			t.Errorf("%v: header %s", args[3:5], h)
+		}
 	}
 }

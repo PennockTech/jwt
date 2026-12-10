@@ -69,6 +69,26 @@ func isBoolFlag(f *flag.Flag) bool {
 // reported on stderr already; the caller only needs usageExit.
 func (s *optSet) parse(args []string) ([]string, error) {
 	var operands []string
+	seen := map[string]bool{}
+	// set sets an option given as shown (--name or -c).  An option that
+	// is not repeatable may be given once, and not empty: a second value
+	// or an empty one would quietly drop a restriction such as --iss.
+	set := func(f *flag.Flag, shown, val string) error {
+		_, repeatable := f.Value.(*stringList)
+		if !isBoolFlag(f) {
+			if seen[f.Name] && !repeatable {
+				return s.fail("option %s given more than once", shown)
+			}
+			if val == "" {
+				return s.fail("option %s needs a non-empty value", shown)
+			}
+		}
+		seen[f.Name] = true
+		if err := s.Set(f.Name, val); err != nil {
+			return s.fail("option %s: %v", shown, err)
+		}
+		return nil
+	}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
@@ -102,8 +122,8 @@ func (s *optSet) parse(args []string) ([]string, error) {
 					return nil, s.fail("option --%s needs a value", name)
 				}
 			}
-			if err := s.Set(name, val); err != nil {
-				return nil, s.fail("option --%s: %v", name, err)
+			if err := set(f, "--"+name, val); err != nil {
+				return nil, err
 			}
 
 		case len(a) > 1 && a[0] == '-':
@@ -123,8 +143,8 @@ func (s *optSet) parse(args []string) ([]string, error) {
 					return nil, s.fail("unknown option -%s", printable(opt))
 				}
 				if isBoolFlag(f) {
-					if err := s.Set(name, "true"); err != nil {
-						return nil, s.fail("option -%c: %v", c, err)
+					if err := set(f, "-"+opt, "true"); err != nil {
+						return nil, err
 					}
 					continue
 				}
@@ -136,8 +156,8 @@ func (s *optSet) parse(args []string) ([]string, error) {
 					i++
 					val = args[i]
 				}
-				if err := s.Set(name, val); err != nil {
-					return nil, s.fail("option -%c: %v", c, err)
+				if err := set(f, "-"+opt, val); err != nil {
+					return nil, err
 				}
 				break
 			}

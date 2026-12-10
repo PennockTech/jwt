@@ -213,6 +213,7 @@ func runVerify(env *Env, args []string) int {
 			continue
 		}
 		v := &view{clock: describe.Clock{Now: env.Now(), Loc: d.loc, Leeway: co.leeway}}
+		v.header.Verifying, v.header.IgnoreUnknownCrit = true, po.ignoreUnknownCrit
 		if len(sources) > 1 {
 			v.label = src.label
 		}
@@ -340,13 +341,8 @@ func verifyOne(t *jws.Token, keys []*jwk.Key, pol jws.Policy, po *policyOpts, co
 	if res.Strength.Reason != "" || res.Strength.Tier != 0 {
 		v.status = append(v.status, "strength: "+res.Strength.Tier.String())
 	}
-	for _, w := range res.Warnings {
-		// The alg member's own comment already carries these.
-		if strings.HasPrefix(w, "DEPRECATED: alg ") || w == res.Alg.Note {
-			continue
-		}
-		v.status = append(v.status, w)
-	}
+	v.status = append(v.status, res.Warnings...)
+	v.headerStatus = res.HeaderWarnings
 	if verbose {
 		for _, r := range res.Rejected {
 			v.status = append(v.status, "not used: "+r)
@@ -356,7 +352,9 @@ func verifyOne(t *jws.Token, keys []*jwk.Key, pol jws.Policy, po *policyOpts, co
 	fails := append(claims.Validate(t.Header.Typ, t.PayloadBytes, co.expect(now)), extra...)
 	if len(fails) == 0 {
 		msg := "claims OK"
-		if co.ignoreExp {
+		if !claims.IsClaimsSet(t.PayloadBytes) {
+			msg = "WARNING: NO CLAIMS CHECKED: the payload is not a JSON object, so this is a JWS but not a JWT"
+		} else if co.ignoreExp {
 			msg += " (exp not checked: --ignore-exp)"
 		}
 		v.status = append(v.status, msg)
@@ -493,15 +491,20 @@ func resolveIssuerKeys(env *Env, pubs, seedFiles []string) ([]nats.IssuerKey, er
 			return nil, fmt.Errorf("--issuer-nkey: not an nkey, and not readable as a file: %w", err)
 		}
 		n, seeds := 0, 0
-		for w := range strings.FieldsSeq(string(data)) {
-			info, err := nkeys.Inspect(w)
-			switch {
-			case err != nil:
-			case info.Kind == nkeys.KindPublic:
-				out = append(out, nats.IssuerKey{Key: w, Source: "--issuer-nkey " + v})
+		// Words are examined as bytes, and only public keys become
+		// strings, so that clearing data wipes any seed in the file.
+		for _, w := range bytes.Fields(data) {
+			if w[0] == 'S' || w[0] == 'P' {
+				// Seed and private-key prefixes: never a public key.
+				if len(w) > 40 {
+					seeds++
+				}
+				continue
+			}
+			info, err := nkeys.Inspect(string(w))
+			if err == nil && info.Kind == nkeys.KindPublic {
+				out = append(out, nats.IssuerKey{Key: string(w), Source: "--issuer-nkey " + v})
 				n++
-			case info.Kind == nkeys.KindSeed:
-				seeds++
 			}
 		}
 		clear(data)

@@ -133,7 +133,7 @@ func TestNKeyRefusals(t *testing.T) {
 		{[]string{"nkey", "gen", "curve", "--alg", "ML-DSA-44"}, ExitUsage, "cannot make"},
 		{[]string{"nkey", "gen", "account", "--alg", "RS256"}, ExitUsage, "unknown nkey algorithm"},
 		{[]string{"nkey", "gen", "wizard"}, ExitUsage, "unknown role"},
-		{[]string{"nkey", "gen", "account", "--out", "exists"}, ExitKey, "exist"},
+		{[]string{"nkey", "gen", "account", "--out", "exists"}, ExitIOErr, "exist"},
 		{[]string{"nkey"}, ExitUsage, "Usage: jwt nkey"},
 		{[]string{"nkey", "--help"}, ExitOK, ""},
 	}

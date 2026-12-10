@@ -6,7 +6,6 @@ import (
 	"crypto/mldsa"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 
 	"github.com/nats-io/nkeys"
@@ -19,7 +18,7 @@ import (
 const nkeyUsage = `Usage: jwt nkey gen ROLE [--alg ALG] [--out FILE] [--public-out FILE]
        jwt nkey public [--id] [NKEY|FILE|-]
        jwt nkey inspect [NKEY|FILE|-]
-       jwt nkey export [--format jwk|pem] [--private] [--kid KID] [FILE|-]
+       jwt nkey export [--format jwk|pem] [--private] [--kid KID] [--out FILE] [FILE|-]
        jwt nkey import --role ROLE [--private] [--out FILE] [FILE|-]
 
 NATS nkeys: Ed25519 and ML-DSA signing keys for operators, accounts, users,
@@ -35,7 +34,8 @@ servers and clusters, and X25519 or X-Wing curve keys.
            a seed
 
 Seeds and private keys are read only from files or stdin, never from the
-command line, and are never printed except by gen and import --private.
+command line, and are never printed except by gen, export --private and
+import --private.  --out writes a file created 0600 instead.
 `
 
 var nkeyRoles = map[string]nkeys.PrefixByte{
@@ -119,7 +119,7 @@ func readNKeys(env *Env, cmd string, pos []string) ([]nkeyItem, error) {
 	src := "stdin"
 	switch {
 	case len(pos) == 0 || pos[0] == "-":
-		b, err := io.ReadAll(io.LimitReader(env.Stdin, 1<<20))
+		b, err := readStdin(env)
 		if err != nil {
 			return nil, err
 		}
@@ -250,16 +250,14 @@ func runNKeyGen(env *Env, args []string) int {
 	}
 	line := append(append([]byte(nil), seed...), '\n')
 	defer clear(line)
-	if out == "" {
-		_, _ = env.Stdout.Write(line)
-	} else if err := env.WriteFile(out, line); err != nil {
+	if err := writeOut(env, out, line); err != nil {
 		warnf(env, "nkey gen: %v", err)
-		return ExitKey
+		return ExitIOErr
 	}
 	if pubOut != "" {
-		if err := env.WriteFile(pubOut, []byte(pub+"\n")); err != nil {
+		if err := writeOut(env, pubOut, []byte(pub+"\n")); err != nil {
 			warnf(env, "nkey gen: %v", err)
-			return ExitKey
+			return ExitIOErr
 		}
 	}
 	if out != "" {
@@ -351,10 +349,11 @@ func runNKeyInspect(env *Env, args []string) int {
 
 func runNKeyExport(env *Env, args []string) int {
 	fs := newFlags(env, "nkey export", "[options] [FILE|-]")
-	var format, kid string
+	var format, kid, out string
 	var private bool
 	fs.StringVar(&format, "format", "jwk", "output format: jwk or pem")
 	fs.BoolVar(&private, "private", false, "write private keys for seeds (default: public keys only)")
+	fs.StringVar(&out, "out", "", "write to `FILE` (created 0600; never overwritten) instead of stdout")
 	fs.StringVar(&kid, "kid", "", "kid for JWK output (default: the RFC 7638 thumbprint)")
 	pos, err := fs.parse(args)
 	if err != nil {
@@ -370,6 +369,8 @@ func runNKeyExport(env *Env, args []string) int {
 		return ExitUsage
 	}
 	defer wipeItems(items)
+	var buf []byte
+	defer func() { clear(buf) }()
 	if kid != "" && len(items) > 1 {
 		warnf(env, "nkey export: --kid with more than one key")
 		return ExitUsage
@@ -403,8 +404,12 @@ func runNKeyExport(env *Env, args []string) int {
 			warnf(env, "nkey export: %v", err)
 			return ExitUnsupported
 		}
-		_, _ = env.Stdout.Write(b)
+		buf = append(buf, b...)
 		clear(b)
+	}
+	if err := writeOut(env, out, buf); err != nil {
+		warnf(env, "nkey export: %v", err)
+		return ExitIOErr
 	}
 	if private && !hasSeed(items) {
 		warnf(env, "nkey export: no seeds in the input, so only public keys were written")
@@ -469,11 +474,9 @@ func runNKeyImport(env *Env, args []string) int {
 	if private && !anyPrivate(keys) {
 		warnf(env, "nkey import: no private keys in %s, so only public nkeys were written", src)
 	}
-	if out == "" {
-		_, _ = env.Stdout.Write(buf)
-	} else if err := env.WriteFile(out, buf); err != nil {
+	if err := writeOut(env, out, buf); err != nil {
 		warnf(env, "nkey import: %v", err)
-		return ExitKey
+		return ExitIOErr
 	}
 	return ExitOK
 }
