@@ -36,7 +36,7 @@ func (o *inputOpts) register(fs *optSet) {
 // that parses, with its label (empty when there is only one token) and
 // whether a blank line must separate it from a token already shown.  do
 // returns the token's exit code and whether it showed the token.  The
-// result is the first failure's exit code.
+// result combines their exit codes with firstFailure.
 func eachToken(fs *optSet, env *Env, in *inputOpts, pos []string, do func(t *jws.Token, label string, sep bool) (int, bool)) int {
 	sources := in.gather(env, pos)
 	code, shown, failed := ExitOK, 0, 0

@@ -162,8 +162,10 @@ func describeRemote(rs *remoteSet) string {
 }
 
 // keys returns the candidate keys for t.  With --issuer-from-token it
-// discovers the token's issuer first.
-func (k *keyring) keys(t *jws.Token, fromToken bool) ([]*jwk.Key, []*remoteSet, []string, error) {
+// discovers the token's issuer first, unless wantIss (from --iss) rules
+// that issuer out: a token must not send us to a server of its choosing
+// only to be refused.
+func (k *keyring) keys(t *jws.Token, fromToken bool, wantIss string) ([]*jwk.Key, []*remoteSet, []string, error) {
 	out := append([]*jwk.Key(nil), k.static...)
 	sets := append([]*remoteSet(nil), k.remotes...)
 	var status []string
@@ -171,6 +173,9 @@ func (k *keyring) keys(t *jws.Token, fromToken bool) ([]*jwk.Key, []*remoteSet, 
 		iss, err := tokenIssuer(t)
 		if err != nil {
 			return nil, nil, nil, &jws.Error{Kind: jws.KindKey, Err: fmt.Errorf("--issuer-from-token: %w", err)}
+		}
+		if wantIss != "" && iss != wantIss {
+			return nil, nil, nil, &jws.Error{Kind: jws.KindKey, Err: fmt.Errorf("--issuer-from-token: the token's iss %q is not the expected %q, so its keys were not fetched", iss, wantIss)}
 		}
 		status = append(status, fmt.Sprintf("WARNING: KEYS CHOSEN BY THE TOKEN: discovered from its own iss %q (--issuer-from-token); this shows only that that issuer signed it", iss))
 		rss, ok := k.byIssuer[iss]

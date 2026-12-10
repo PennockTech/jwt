@@ -4,8 +4,12 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
+
+	"github.com/nats-io/nkeys"
 
 	"go.pennock.tech/jwt/jose/alg"
 	"go.pennock.tech/jwt/jose/jwk"
@@ -18,6 +22,8 @@ type keyOpts struct {
 	secretFile string
 	secretEnv  string
 	secretEnc  string
+	// publicSecret allows an HMAC secret that is a public key.
+	publicSecret bool
 }
 
 func (k *keyOpts) register(fs *optSet) {
@@ -26,6 +32,7 @@ func (k *keyOpts) register(fs *optSet) {
 	fs.StringVar(&k.secretFile, "secret-file", "", "HMAC secret from `FILE` (exact bytes; see --secret-encoding)")
 	fs.StringVar(&k.secretEnv, "secret-env", "", "HMAC secret from environment variable `VAR`")
 	fs.StringVar(&k.secretEnc, "secret-encoding", "raw", "how the HMAC secret is written: raw, base64, base64url or hex")
+	fs.BoolVar(&k.publicSecret, "dangerous-public-key-secret", false, "allow an HMAC secret that is a public key or certificate (the algorithm-confusion attack)")
 }
 
 func (k *keyOpts) any() bool {
@@ -67,6 +74,13 @@ func (k *keyOpts) load(env *Env, publicOnly bool) (keys []*jwk.Key, notes []stri
 		if len(s) == 0 {
 			return fmt.Errorf("%s: empty secret", source)
 		}
+		if publicKeyLike(raw) || publicKeyLike(s) {
+			if !k.publicSecret {
+				clear(s)
+				return policyError{fmt.Errorf("%s: the HMAC secret is a public key or certificate, which anyone can read: whoever has it could forge tokens (the algorithm-confusion attack); give HMAC keys their own secret, or --dangerous-public-key-secret to test this", source)}
+			}
+			warnf(env, "WARNING: %s: the HMAC secret is a public key (--dangerous-public-key-secret)", source)
+		}
 		keys = append(keys, &jwk.Key{Key: alg.HMACKey(s), KTY: "oct", Source: source})
 		return nil
 	}
@@ -94,6 +108,25 @@ func (k *keyOpts) load(env *Env, publicOnly bool) (keys []*jwk.Key, notes []stri
 		return nil, nil, errNoKeys
 	}
 	return keys, notes, nil
+}
+
+// publicKeyLike reports whether b, given as an HMAC secret, is a public
+// key or certificate: PEM armour, an asymmetric JWK or a JWK Set, or a
+// public nkey.
+func publicKeyLike(b []byte) bool {
+	t := bytes.TrimSpace(b)
+	switch {
+	case bytes.Contains(t, []byte("-----BEGIN ")) && (bytes.Contains(t, []byte("PUBLIC KEY-----")) || bytes.Contains(t, []byte("CERTIFICATE-----"))):
+		return true
+	case bytes.HasPrefix(t, []byte("{")):
+		var probe struct {
+			KTY  string           `json:"kty"`
+			Keys []jsontext.Value `json:"keys"`
+		}
+		return json.Unmarshal(t, &probe, json.RejectUnknownMembers(false)) == nil &&
+			(probe.KTY != "" && probe.KTY != "oct" || len(probe.Keys) > 0)
+	}
+	return nkeys.IsValidPublicKey(string(t))
 }
 
 // decodeSecret decodes an HMAC secret into a new slice.  A raw secret is

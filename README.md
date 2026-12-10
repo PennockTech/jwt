@@ -229,10 +229,10 @@ These display options apply to `decode` and `verify`:
 | Flag | Key source |
 |---|---|
 | `--key FILE` | A JWK, a JWK Set, PEM (public key, private key or certificate) or DER. |
-| `--secret-file FILE`, `--secret-env VAR` | An HMAC secret. Add `--secret-encoding base64\|base64url\|hex` if it is encoded. |
+| `--secret-file FILE`, `--secret-env VAR` | An HMAC secret. Add `--secret-encoding base64\|base64url\|hex` if it is encoded. A public key, certificate or public nkey is refused as a secret (exit 7): anyone could forge with it, as in the algorithm-confusion attack. `--dangerous-public-key-secret` allows it, to test that attack. |
 | `--jwks URL\|FILE` | A JWK Set. |
 | `--issuer URL` | OpenID Connect Discovery, with RFC 8414 as a fallback. The metadata's `issuer` must equal the URL exactly, and the token's `iss` must match it. |
-| `--issuer-from-token` | Discovery driven by the token's own `iss`. This shows only that the issuer named in the token signed it: the output says so in capitals, and a good signature exits 8, not 0, unless `--iss` pins the issuer. |
+| `--issuer-from-token` | Discovery driven by the token's own `iss`. This shows only that the issuer named in the token signed it: the output says so in capitals, and a good signature exits 8, not 0, unless `--iss` pins the issuer. With `--iss`, a token naming another issuer is refused before anything is fetched. |
 | *(nothing)* | Works for NATS JWTs only (see below). |
 
 Fetches are https only (`--insecure-http` overrides) and capped at 1 MiB.
@@ -321,7 +321,9 @@ Problems found anywhere appear as comments with a capitalised prefix:
 | 74 | Writing the output failed (`EX_IOERR`), including an `--out` file that already exists |
 
 1 is never used: too many things exit 1 for no particular reason. With
-several tokens, the exit code is the first failure's. `jwt help exit-codes`
+several tokens, the exit code is the first failure's, except that 8 gives
+way to any other failure: a forged token in a batch never exits 8.
+`jwt help exit-codes`
 prints this table.
 
 ## Signing

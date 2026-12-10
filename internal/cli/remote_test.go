@@ -122,6 +122,18 @@ func TestVerifyRemote(t *testing.T) {
 			t.Fatalf("pinned with --iss: got %d\n%s", r.code, r.stderr)
 		}
 	})
+	t.Run("issuer from token ruled out by iss", func(t *testing.T) {
+		p.mu.Lock()
+		before := p.hits["/.well-known/openid-configuration"]
+		p.mu.Unlock()
+		r := runRemote(t, p, t.TempDir(), "verify", "-q", "--issuer-from-token", "--iss", "https://elsewhere.example", tok)
+		p.mu.Lock()
+		after := p.hits["/.well-known/openid-configuration"]
+		p.mu.Unlock()
+		if r.code != ExitKey || !strings.Contains(r.stderr, "not fetched") || after != before {
+			t.Fatalf("got %d, %d discovery requests\n%s", r.code, after-before, r.stderr)
+		}
+	})
 	t.Run("issuer from token without iss", func(t *testing.T) {
 		r := runRemote(t, p, t.TempDir(), "verify", "-q", "--issuer-from-token", "@"+corpus+"rfc9964/ML-DSA-44.jws")
 		if r.code != ExitKey || !strings.Contains(r.stderr, "--issuer-from-token") {

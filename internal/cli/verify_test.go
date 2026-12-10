@@ -1,14 +1,20 @@
 package cli
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/base64"
+	"encoding/pem"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/nats-io/nkeys"
 
 	"go.pennock.tech/jwt/internal/b64"
 	"go.pennock.tech/jwt/jose/alg"
@@ -181,5 +187,63 @@ func TestVerifyGolden(t *testing.T) {
 			}
 			golden(t, c.name, strings.ReplaceAll(got, corpus, "CORPUS/"))
 		})
+	}
+}
+
+// TestFirstFailure checks how several tokens' exit codes combine: the
+// first failure's, but exit 8 (untrusted) never hides a real failure.
+func TestFirstFailure(t *testing.T) {
+	for _, c := range []struct{ cur, next, want int }{
+		{ExitOK, ExitOK, ExitOK},
+		{ExitOK, ExitSignature, ExitSignature},
+		{ExitParse, ExitSignature, ExitParse},
+		{ExitUntrusted, ExitSignature, ExitSignature},
+		{ExitSignature, ExitUntrusted, ExitSignature},
+		{ExitUntrusted, ExitOK, ExitUntrusted},
+		{ExitOK, ExitUntrusted, ExitUntrusted},
+		{ExitUntrusted, ExitUntrusted, ExitUntrusted},
+	} {
+		if got := firstFailure(c.cur, c.next); got != c.want {
+			t.Errorf("firstFailure(%d, %d) = %d, want %d", c.cur, c.next, got, c.want)
+		}
+	}
+}
+
+// TestPublicKeyAsSecret checks that a public key given as an HMAC secret
+// (the algorithm-confusion attack, moved into configuration) is refused
+// unless --dangerous-public-key-secret asks for it.
+func TestPublicKeyAsSecret(t *testing.T) {
+	ec, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	der, _ := x509.MarshalPKIXPublicKey(&ec.PublicKey)
+	dir := t.TempDir()
+	pub := filepath.Join(dir, "pub.pem")
+	payload := filepath.Join(dir, "p.json")
+	if os.WriteFile(pub, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}), 0o600) != nil ||
+		os.WriteFile(payload, []byte(`{"sub":"x"}`), 0o600) != nil {
+		t.Fatal("write")
+	}
+	if r := runCLI(t, "", false, nil, "sign", "--secret-file", pub, "--alg", "HS256", payload); r.code != ExitPolicy || !strings.Contains(r.stderr, "--dangerous-public-key-secret") {
+		t.Fatalf("sign: got %d\n%s", r.code, r.stderr)
+	}
+	s := runCLI(t, "", false, nil, "sign", "--secret-file", pub, "--alg", "HS256", "--dangerous-public-key-secret", payload)
+	if s.code != ExitOK || !strings.Contains(s.stderr, "WARNING") {
+		t.Fatalf("sign --dangerous-public-key-secret: got %d\n%s", s.code, s.stderr)
+	}
+	tok := strings.TrimSpace(s.stdout)
+	if r := runCLI(t, "", false, nil, "verify", "-q", "--secret-file", pub, tok); r.code != ExitPolicy {
+		t.Errorf("verify: got %d\n%s", r.code, r.stderr)
+	}
+	if r := runCLI(t, "", false, nil, "verify", "-q", "--secret-file", pub, "--dangerous-public-key-secret", tok); r.code != ExitOK || !strings.Contains(r.stderr, "WARNING") {
+		t.Errorf("verify --dangerous-public-key-secret: got %d\n%s", r.code, r.stderr)
+	}
+	user, _ := nkeys.CreateUser()
+	userPub, _ := user.PublicKey()
+	for _, b := range []string{`{"kty":"EC","crv":"P-256","x":"AA","y":"AA"}`, `{"keys":[{"kty":"RSA","n":"AQ","e":"AQAB"}]}`, userPub + "\n"} {
+		if !publicKeyLike([]byte(b)) {
+			t.Errorf("publicKeyLike(%s) = false", b)
+		}
+	}
+	if publicKeyLike([]byte("hunter2-hunter2-hunter2")) || publicKeyLike([]byte(`{"kty":"oct","k":"AA"}`)) {
+		t.Error("publicKeyLike of a secret")
 	}
 }

@@ -202,11 +202,21 @@ type usageError struct{ error }
 
 func (e usageError) Unwrap() error { return e.error }
 
+// policyError marks a refusal on policy: input that would work, but is
+// dangerous, and that an option can allow.
+type policyError struct{ error }
+
+func (e policyError) Unwrap() error { return e.error }
+
 // exitCode is the exit code for err: ExitUsage for a usage error, a
-// command-line value refused as key material, or no key source; else code.
+// command-line value refused as key material, or no key source;
+// ExitPolicy for a policy refusal; else code.
 func exitCode(err error, code int) int {
 	if _, ok := errors.AsType[usageError](err); ok || errors.Is(err, errKeyLikeArg) || errors.Is(err, errNoKeys) {
 		return ExitUsage
+	}
+	if _, ok := errors.AsType[policyError](err); ok {
+		return ExitPolicy
 	}
 	return code
 }

@@ -68,7 +68,7 @@ func exitCodesText() string {
 		fmt.Fprintf(&b, "  %3d  %s\n", e.code, wrap(e.meaning, 66, "\n       "))
 	}
 	b.WriteString("\n1 is never used: too many things exit 1 for no particular reason.\n")
-	b.WriteString("With several tokens, the exit code is the first failure's.\n")
+	b.WriteString("With several tokens, the exit code is the first failure's, except that\n8 gives way to any other failure.\n")
 	return b.String()
 }
 

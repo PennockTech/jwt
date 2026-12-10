@@ -33,10 +33,13 @@ func runDecode(env *Env, args []string) int {
 	})
 }
 
-// firstFailure keeps the first non-zero exit code.
+// firstFailure combines the exit codes of several tokens: the first
+// failure's, except that ExitUntrusted (verified, but against keys the
+// token chose) yields to any other failure, so that a forged token in a
+// batch is never reported as merely untrusted.
 func firstFailure(cur, next int) int {
-	if cur != ExitOK {
-		return cur
+	if cur == ExitOK || cur == ExitUntrusted && next != ExitOK {
+		return next
 	}
-	return next
+	return cur
 }

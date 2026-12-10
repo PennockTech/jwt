@@ -259,7 +259,7 @@ func (vr *verifier) check(t *jws.Token, v *view) int {
 	case vr.noSources && t.Header.Alg != "none":
 		kerr = errNoKeys
 	default:
-		keys, sets, kstatus, kerr = vr.ring.keys(t, vr.fromToken)
+		keys, sets, kstatus, kerr = vr.ring.keys(t, vr.fromToken, vr.co.iss)
 	}
 	v.status = append(v.status, kstatus...)
 	vr.reportNotes(false)
@@ -279,7 +279,7 @@ func (vr *verifier) check(t *jws.Token, v *view) int {
 			v.status = append(v.status, fmt.Sprintf("refetch after unknown kid failed: %v", rerr))
 		} else if did {
 			v.status = append(v.status[:mark], fmt.Sprintf("kid %q not in cached keys: refetched", t.Header.KID))
-			keys, _, _, _ = vr.ring.keys(t, vr.fromToken)
+			keys, _, _, _ = vr.ring.keys(t, vr.fromToken, vr.co.iss)
 			rc = vr.verifyOne(t, keys, v, extra)
 		}
 	}
