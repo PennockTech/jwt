@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"go.pennock.tech/jwt/internal/safetext"
+	"go.pennock.tech/jwt/internal/secretmem"
 )
 
 // Exit codes.  1 is deliberately unused: too many things exit 1 without
@@ -102,7 +103,12 @@ func Main(args []string, env *Env) int {
 	out := &stickyWriter{w: env.Stdout}
 	e := *env
 	e.Stdout = out
-	rc := run(args, &e)
+	// Any command may handle a secret (a seed, a private key, an HMAC key,
+	// a creds file), so every command runs under secretmem: in a build
+	// with GOEXPERIMENT=runtimesecret, the memory it used is erased.
+	var rc int
+	secretmem.Do(func() { rc = run(args, &e) })
+	secretmem.Flush()
 	if out.err != nil {
 		warnf(env, "writing output: %v", out.err)
 		return ExitIOErr
@@ -156,7 +162,11 @@ func runVersion(env *Env, _ []string) int {
 	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" {
 		v = bi.Main.Version
 	}
-	fmt.Fprintf(env.Stdout, "jwt %s\n", v)
+	erase := "off (build with GOEXPERIMENT=runtimesecret on linux/amd64 or arm64)"
+	if secretmem.Enabled {
+		erase = "on (runtime/secret)"
+	}
+	fmt.Fprintf(env.Stdout, "jwt %s\nmemory erasure: %s\n", v, erase)
 	return ExitOK
 }
 

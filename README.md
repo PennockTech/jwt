@@ -49,6 +49,15 @@ The tool needs Go 1.27 or later.
 go install go.pennock.tech/jwt/cmd/jwt@latest
 ```
 
+To also erase secrets from memory after use (Linux on amd64 or arm64; see
+[Secrets](#secrets)):
+
+```bash
+GOEXPERIMENT=runtimesecret go install go.pennock.tech/jwt/cmd/jwt@latest
+```
+
+From a checkout, `make release` builds that way.
+
 ## Quick start
 
 ```bash
@@ -75,6 +84,8 @@ jwt b64u -d <<< 'eyJhbGciOiJFZDI1NTE5In0'
 A bare token argument implies `decode`. With no arguments, `jwt` reads stdin
 unless stdin is a terminal.
 
+## Secrets
+
 **Keep tokens and secrets out of argv where you can.** Other users can read a
 command line with `ps(1)`. Prefer `-` (stdin), `@FILE` or `--env VAR`. HMAC
 secrets are only accepted from `--secret-file` and `--secret-env`.
@@ -97,6 +108,22 @@ How `jwt` treats secrets in its messages:
   `--show-private` is given.
 - HMAC keys have no thumbprint: it would be an unsalted hash of the secret.
 - URLs with a user name or password are refused.
+
+Secrets in memory are erased where Go allows it. Every command runs under
+`runtime/secret`, which erases the registers, stack and heap memory used
+while handling seeds, private keys, HMAC secrets and creds files. Clearing
+buffers by hand misses the copies made by string conversions, decoders and
+libraries; `runtime/secret` covers those too. This needs:
+
+- a build with `GOEXPERIMENT=runtimesecret`. `make release` does this.
+  `go.mod` cannot set an experiment, so a plain `go install` builds
+  without it.
+- Linux on amd64 or arm64. Elsewhere the code runs unchanged, and nothing
+  is erased.
+
+`jwt version` says whether the build erases memory. Either way this is
+best-effort hygiene, shortening how long a secret could reach swap or a
+core dump. It is no substitute for keeping secrets out of output.
 
 Text from tokens, files and servers can hold terminal control sequences.
 Messages, JSONC comments and JSON strings show control characters, C1
@@ -361,6 +388,7 @@ implicitly.
 
 ```bash
 go test ./...
+make test-secret    # again with GOEXPERIMENT=runtimesecret, as release builds use
 golangci-lint run
 ```
 
