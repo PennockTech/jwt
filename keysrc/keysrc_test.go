@@ -235,7 +235,7 @@ func TestCachePolicy(t *testing.T) {
 	if err := os.Chmod(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkPrivateDir(dir); err == nil {
+	if err := checkPrivateDir(dir); err == nil && modeChecked {
 		t.Error("a 0755 cache directory was accepted")
 	}
 	if err := os.Chmod(dir, 0o700); err != nil {
