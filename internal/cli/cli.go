@@ -58,6 +58,10 @@ func commands() []command {
 	return []command{
 		{name: "decode", aliases: []string{"show"}, summary: "show a token's header and claims (never verifies)", run: runDecode},
 		{name: "verify", summary: "verify a token's signature and claims", run: runVerify},
+		{name: "sign", summary: "sign a JSON payload (stdin or file) and print the token", run: runSign},
+		{name: "keygen", summary: "generate a signing key (JWK or PEM)", run: runKeygen},
+		{name: "jwk", summary: "thumbprint, public, convert: work with JWKs and PEM keys", run: runJWK},
+		{name: "jwks", summary: "show a JWK Set (file, URL or issuer) with annotations", run: runJWKS},
 		{name: "base64url", aliases: []string{"b64u"}, summary: "base64url (or base64/PEM) encode and decode", run: runBase64},
 		{name: "version", summary: "show version", run: runVersion},
 		{name: "help", summary: "show help", run: runHelp},

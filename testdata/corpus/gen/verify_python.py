@@ -2,11 +2,15 @@
 """Independently verify corpus vectors with Python's `cryptography` package.
 
 Usage: python3 -I verify_python.py CORPUS_DIR
+       python3 -I verify_python.py --tokens DIR
 
 Every manifest vector expected to be "valid" is verified here with a second,
 unrelated implementation, so that the corpus does not merely agree with our
 own Go code.  Vectors for algorithms this `cryptography` build lacks are
 reported as skipped (SLH-DSA, at the time of writing).
+
+With --tokens, every DIR/NAME.jwt is verified against DIR/NAME.pub.jwk (or
+NAME.jwk for HMAC): this checks tokens made by `jwt sign` (see interop.sh).
 """
 import base64
 import glob
@@ -67,7 +71,35 @@ def verify(alg, jwk, signing_input, sig):
     return 'ok'
 
 
+def check(name, alg, jwk, token, counts):
+    h, p, s = token.split('.')
+    try:
+        r = verify(alg, jwk, f'{h}.{p}'.encode(), b64d(s))
+    except InvalidSignature:
+        r = 'FAIL'
+    counts[r] = counts.get(r, 0) + 1
+    print(f"{r:4} {name}")
+
+
+def finish(counts):
+    print(f"python cross-check: {counts.get('ok', 0)} verified, {counts.get('skip', 0)} skipped, {counts.get('FAIL', 0)} failed")
+    sys.exit(1 if counts.get('FAIL') or not counts.get('ok') else 0)
+
+
+def tokens(d):
+    counts = {}
+    for tf in sorted(glob.glob(os.path.join(d, '*.jwt'))):
+        base = tf[:-4]
+        kf = base + '.pub.jwk' if os.path.exists(base + '.pub.jwk') else base + '.jwk'
+        token = open(tf).read().strip()
+        header = json.loads(b64d(token.split('.')[0]))
+        check(os.path.basename(base), header['alg'], json.load(open(kf)), token, counts)
+    finish(counts)
+
+
 def main():
+    if sys.argv[1] == '--tokens':
+        return tokens(sys.argv[2])
     corpus = sys.argv[1]
     failures, counts = 0, {'ok': 0, 'skip': 0}
     for manifest in sorted(glob.glob(os.path.join(corpus, '*manifest.json'))):

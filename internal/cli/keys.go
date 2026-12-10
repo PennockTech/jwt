@@ -37,9 +37,19 @@ func (k *keyOpts) any() bool {
 // errNoKeys means no key source was given: a usage error.
 var errNoKeys = errors.New("no keys: give --key, --secret-file, --secret-env, --jwks or --issuer")
 
-// load reads every key source.  notes are non-fatal problems (eg keys in a
-// JWK Set that this tool cannot use).
+// load reads every key source, keeping only public halves (verification
+// needs no more).  notes are non-fatal problems (eg keys in a JWK Set that
+// this tool cannot use).
 func (k *keyOpts) load(env *Env) (keys []*jwk.Key, notes []string, err error) {
+	return k.loadKeys(env, true)
+}
+
+// loadPrivate is load keeping private keys, for signing.
+func (k *keyOpts) loadPrivate(env *Env) (keys []*jwk.Key, notes []string, err error) {
+	return k.loadKeys(env, false)
+}
+
+func (k *keyOpts) loadKeys(env *Env, publicOnly bool) (keys []*jwk.Key, notes []string, err error) {
 	for _, f := range k.keyFiles {
 		data, err := env.ReadFile(f)
 		if err != nil {
@@ -53,11 +63,10 @@ func (k *keyOpts) load(env *Env) (keys []*jwk.Key, notes []string, err error) {
 			return nil, notes, fmt.Errorf("%s: %w", f, err)
 		}
 		for _, key := range ks {
-			if key.KTY == "oct" {
+			if key.KTY == "oct" || !publicOnly {
 				keys = append(keys, key)
 				continue
 			}
-			// Verification only needs the public half.
 			keys = append(keys, key.Public())
 		}
 	}

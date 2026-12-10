@@ -27,6 +27,20 @@ func main() {
 		HTTPClient:  &http.Client{Timeout: 30 * time.Second},
 		ReadFile:    os.ReadFile,
 		CacheDir:    os.UserCacheDir,
-		WriteFile:   func(p string, b []byte) error { return os.WriteFile(p, b, 0o600) },
+		WriteFile:   writeNew,
 	}))
+}
+
+// writeNew creates a file 0600, refusing to replace an existing one: keygen
+// must never clobber a key.
+func writeNew(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
 }

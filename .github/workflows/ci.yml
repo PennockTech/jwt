@@ -72,10 +72,17 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
-      - name: Verify RFC 9964 vectors with an independent implementation
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install cryptography
+        run: python3 -m pip install 'cryptography>=48'
+      - name: Verify corpus vectors with an independent implementation
+        run: python3 -I testdata/corpus/gen/verify_python.py testdata/corpus
+      - name: Verify tokens made by jwt sign with an independent implementation
         run: |
-          python3 -m pip install 'cryptography>=48'
-          python3 -I testdata/corpus/gen/verify_python.py testdata/corpus
+          go build -o "$RUNNER_TEMP/jwt" ./cmd/jwt
+          testdata/corpus/gen/interop.sh "$RUNNER_TEMP/jwt"
 
   zizmor:
     name: Audit workflows (zizmor)
