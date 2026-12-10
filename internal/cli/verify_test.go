@@ -13,6 +13,7 @@ import (
 	"go.pennock.tech/jwt/internal/b64"
 	"go.pennock.tech/jwt/jose/alg"
 	"go.pennock.tech/jwt/jose/jwk"
+	"go.pennock.tech/jwt/nats"
 )
 
 func hs256(t *testing.T, secret []byte, header, payload string) string {
@@ -69,7 +70,7 @@ func TestVerify(t *testing.T) {
 
 	rfc := corpus + "rfc7515/"
 	mldsaPub := corpus + "rfc9964/ML-DSA-44.pub.jwk"
-	natsTok := mldsaToken(t, natsMLDSAContext, `{"sub":"x"}`)
+	natsTok := mldsaToken(t, nats.MLDSAContext, `{"sub":"x"}`)
 	rfcTok := mldsaToken(t, "", `{"sub":"x"}`)
 
 	cases := []struct {
@@ -123,7 +124,7 @@ func TestVerify(t *testing.T) {
 		{"mldsa rfc", nil, []string{"-k", mldsaPub, rfcTok}, ExitOK, []string{"strength: post-quantum"}, nil},
 		{"mldsa nats ctx refused by default", nil, []string{"-q", "-k", mldsaPub, natsTok}, ExitSignature, nil, nil},
 		{"mldsa nats ctx flag", nil, []string{"-q", "-k", mldsaPub, "--nats-mldsa-context", natsTok}, ExitOK, nil, nil},
-		{"mldsa generic ctx flag", nil, []string{"-q", "-k", mldsaPub, "--mldsa-context", natsMLDSAContext, natsTok}, ExitOK, nil, nil},
+		{"mldsa generic ctx flag", nil, []string{"-q", "-k", mldsaPub, "--mldsa-context", nats.MLDSAContext, natsTok}, ExitOK, nil, nil},
 		{"mldsa ctx flags conflict", nil, []string{"-q", "-k", mldsaPub, "--mldsa-context", "x", "--nats-mldsa-context", natsTok}, ExitUsage, nil, nil},
 		{"mldsa rfc token with nats ctx", nil, []string{"-q", "-k", mldsaPub, "--nats-mldsa-context", rfcTok}, ExitSignature, nil, nil},
 		{"diagnose nats ctx", nil, []string{"-q", "--diagnose", "-k", mldsaPub, natsTok}, ExitSignature, []string{`DIAGNOSIS: would verify with ML-DSA context "NATS jwt v2"`, "NOT accepted"}, nil},

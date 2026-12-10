@@ -2,6 +2,7 @@ package cli
 
 import (
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -9,30 +10,88 @@ import (
 	"go.pennock.tech/jwt/jose/jwk"
 )
 
-// formatKey renders key as a JWK or PEM, private or public.
-func formatKey(key any, format, kid, algName string, private bool) ([]byte, error) {
-	switch format {
-	case "jwk":
-		b, err := jwk.Marshal(key, kid, algName, "", private)
-		if err != nil {
-			return nil, err
-		}
-		return append(b, '\n'), nil
-	case "pem":
-		return jwk.MarshalPEM(key, private)
+// formatFlag is a --format value: jwk or pem.
+type formatFlag string
+
+func (f *formatFlag) String() string { return string(*f) }
+
+func (f *formatFlag) Set(s string) error {
+	if s != "jwk" && s != "pem" {
+		return errors.New("want jwk or pem")
 	}
-	return nil, fmt.Errorf("unknown format %q (want jwk or pem)", format)
+	*f = formatFlag(s)
+	return nil
+}
+
+func (f *formatFlag) register(fs *optSet) {
+	*f = "jwk"
+	fs.Var(f, "format", "output `FORMAT`: jwk or pem")
+}
+
+// outKey is a key to write, with the JWK members to give it and a label
+// for errors.
+type outKey struct {
+	key           any
+	kid, alg, use string
+	label         string
+}
+
+// encodeKeys writes keys in format, private or public: PEM blocks one
+// after another, one JWK, or a JWK Set of several.  The caller clears the
+// result.
+func encodeKeys(keys []outKey, format formatFlag, private bool) ([]byte, error) {
+	var out []byte
+	var jwks [][]byte
+	defer func() {
+		for _, b := range jwks {
+			clear(b)
+		}
+	}()
+	for _, k := range keys {
+		var b []byte
+		var err error
+		if format == "pem" {
+			b, err = jwk.MarshalPEM(k.key, private)
+		} else {
+			b, err = jwk.Marshal(k.key, k.kid, k.alg, k.use, private)
+		}
+		if err != nil {
+			clear(out)
+			return nil, fmt.Errorf("%s: %w", k.label, err)
+		}
+		if format == "pem" {
+			out = append(out, b...)
+			clear(b)
+			continue
+		}
+		jwks = append(jwks, b)
+	}
+	switch {
+	case len(jwks) == 1:
+		out = append(append(out, jwks[0]...), '\n')
+	case len(jwks) > 1:
+		out = append(out, `{"keys":[`...)
+		for i, b := range jwks {
+			if i > 0 {
+				out = append(out, ',')
+			}
+			out = append(out, b...)
+		}
+		out = append(out, "]}\n"...)
+	}
+	return out, nil
 }
 
 func runKeygen(env *Env, args []string) int {
 	fs := newFlags(env, "keygen", "--alg ALG [options]\n\nWrites a new private key to --out (or stdout), and its public key to --public-out.")
 	var (
-		algName, format, out, pubOut, kid string
-		bits                              int
-		allowWeak                         bool
+		algName, out, pubOut, kid string
+		format                    formatFlag
+		bits                      int
+		allowWeak                 bool
 	)
 	fs.StringVar(&algName, "alg", "", "algorithm the key is for, eg ML-DSA-65, Ed25519, ES256, RS256, HS256 (required)")
-	fs.StringVar(&format, "format", "jwk", "output format: jwk or pem")
+	format.register(fs)
 	fs.StringVar(&out, "out", "", "write the private key to `FILE` (created 0600; never overwritten)")
 	fs.StringVar(&pubOut, "public-out", "", "write the public key to `FILE`")
 	fs.StringVar(&kid, "kid", "", "kid for JWK output (default: RFC 7638 thumbprint; none for HMAC)")
@@ -43,65 +102,49 @@ func runKeygen(env *Env, args []string) int {
 		return usageExit(err)
 	}
 	if len(pos) > 0 || algName == "" {
-		warnf(env, "keygen: --alg is required (one of: %s)", strings.Join(signingAlgNames(), " "))
-		return ExitUsage
+		return fs.failf(ExitUsage, "--alg is required (one of: %s)", strings.Join(signingAlgNames(), " "))
 	}
 	a, ok := alg.Lookup(algName)
-	if !ok || a.NoSign || a.Family == alg.FamNone {
-		warnf(env, "keygen: cannot make keys for %q (one of: %s)", algName, strings.Join(signingAlgNames(), " "))
-		return ExitUsage
-	}
-	if format != "jwk" && format != "pem" {
-		warnf(env, "keygen: --format must be jwk or pem")
-		return ExitUsage
+	if !ok || !a.CanSign() {
+		return fs.failf(ExitUsage, "cannot make keys for %q (one of: %s)", algName, strings.Join(signingAlgNames(), " "))
 	}
 	if a.Family == alg.FamHMAC && (format == "pem" || pubOut != "") {
-		warnf(env, "keygen: an HMAC secret has no PEM or public form")
-		return ExitUsage
+		return fs.failf(ExitUsage, "an HMAC secret has no PEM or public form")
 	}
 	if (a.Family == alg.FamRSAPKCS1 || a.Family == alg.FamRSAPSS) && bits < alg.MinRSABits && !allowWeak {
-		warnf(env, "keygen: WEAK: RSA-%d is below the minimum of %d bits (use --allow-weak-crypto to override)", bits, alg.MinRSABits)
-		return ExitPolicy
+		return fs.failf(ExitPolicy, "WEAK: RSA-%d is below the minimum of %d bits (use --allow-weak-crypto to override)", bits, alg.MinRSABits)
 	}
-	switch a.Status {
-	case alg.Deprecated:
-		warnf(env, "keygen: DEPRECATED: %s", a.Note)
-	case alg.Draft:
-		warnf(env, "keygen: %s", a.Note)
+	if n := a.StatusNote(); n != "" {
+		fs.warnf("%s", n)
 	}
 
 	key, err := alg.Generate(a, rand.Reader, bits)
 	if err != nil {
-		warnf(env, "keygen: %v", err)
-		return ExitUnsupported
+		return fs.failf(ExitUnsupported, "%v", err)
 	}
 	if kid == "" && a.Family != alg.FamHMAC {
 		kid, _ = jwk.ThumbprintOf(key)
 	}
-	priv, err := formatKey(key, format, kid, a.Name, true)
+	k := []outKey{{key: key, kid: kid, alg: a.Name, label: a.Name}}
+	priv, err := encodeKeys(k, format, true)
 	if err != nil {
-		warnf(env, "keygen: %v", err)
-		return ExitUnsupported
+		return fs.failf(ExitUnsupported, "%v", err)
 	}
-	var pub []byte
-	if pubOut != "" {
-		if pub, err = formatKey(key, format, kid, a.Name, false); err != nil {
-			warnf(env, "keygen: %v", err)
-			return ExitUnsupported
-		}
-	}
+	defer clear(priv)
 	if err := writeOut(env, out, priv); err != nil {
-		warnf(env, "keygen: %v", err)
-		return ExitIOErr
+		return fs.failf(ExitIOErr, "%v", err)
 	}
 	if pubOut != "" {
+		pub, err := encodeKeys(k, format, false)
+		if err != nil {
+			return fs.failf(ExitUnsupported, "%v", err)
+		}
 		if err := writeOut(env, pubOut, pub); err != nil {
-			warnf(env, "keygen: %v", err)
-			return ExitIOErr
+			return fs.failf(ExitIOErr, "%v", err)
 		}
 	}
 	if out != "" {
-		warnf(env, "keygen: wrote a new %s for %s to %s", alg.Describe(key), a.Name, out)
+		fs.warnf("wrote a new %s for %s to %s", alg.Describe(key), a.Name, out)
 	}
 	return ExitOK
 }
@@ -109,7 +152,7 @@ func runKeygen(env *Env, args []string) int {
 func signingAlgNames() []string {
 	var out []string
 	for _, a := range alg.All() {
-		if !a.NoSign && a.Family != alg.FamNone && (a.Status == alg.Standard || a.Status == alg.Draft) {
+		if a.CanSign() && (a.Status == alg.Standard || a.Status == alg.Draft) {
 			out = append(out, a.Name)
 		}
 	}

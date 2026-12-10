@@ -80,6 +80,28 @@ func findCommand(name string) (command, bool) {
 	return command{}, false
 }
 
+// runSubcommand runs the sub-command of cmd that args[0] names.  Without
+// one it writes usage: to stdout when asked for help, else to stderr as a
+// usage error.
+func runSubcommand(env *Env, cmd string, args []string, usage string, subs map[string]func(*Env, []string) int) int {
+	if len(args) > 0 {
+		if run, ok := subs[args[0]]; ok {
+			return run(env, args[1:])
+		}
+		switch a := args[0]; {
+		case a == "-h" || a == "--help" || a == "help":
+			fmt.Fprint(env.Stdout, usage)
+			return ExitOK
+		case keyLike(a):
+			warnf(env, "%s: unknown sub-command (value not shown): %v", cmd, errKeyLikeArg)
+		default:
+			warnf(env, "%s: unknown sub-command %q", cmd, a)
+		}
+	}
+	fmt.Fprint(env.Stderr, usage)
+	return ExitUsage
+}
+
 // stickyWriter remembers the first write error so that individual writes
 // need not be checked; Main turns it into ExitIOErr.
 type stickyWriter struct {

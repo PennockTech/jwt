@@ -169,10 +169,25 @@ func (s *optSet) parse(args []string) ([]string, error) {
 	return operands, nil
 }
 
+// fail reports an option error, which parse returns.
 func (s *optSet) fail(format string, args ...any) error {
 	err := fmt.Errorf(format, args...)
-	fmt.Fprintf(s.stderr, "jwt %s: %s\nRun 'jwt %s --help' for usage.\n", s.cmd, safetext.Line(err.Error()), s.cmd)
+	fmt.Fprintf(s.stderr, "jwt: %s: %s\nRun 'jwt help %s' for usage.\n", s.cmd, safetext.Line(err.Error()), s.cmd)
 	return err
+}
+
+// failf reports an error from the command on stderr, prefixed with
+// "jwt: COMMAND: ", and returns code, so that a command can
+// "return fs.failf(ExitKey, ...)".  Messages carry text from tokens,
+// files and servers, so control characters are escaped.
+func (s *optSet) failf(code int, format string, args ...any) int {
+	s.warnf(format, args...)
+	return code
+}
+
+// warnf reports a non-fatal problem as failf does.
+func (s *optSet) warnf(format string, args ...any) {
+	fmt.Fprintln(s.stderr, safetext.Text("jwt: "+s.cmd+": "+fmt.Sprintf(format, args...)))
 }
 
 func (s *optSet) help() error {

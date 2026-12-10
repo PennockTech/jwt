@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/mldsa"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -65,27 +64,13 @@ func nkeyAlg(name string) (nkeys.Alg, error) {
 }
 
 func runNKey(env *Env, args []string) int {
-	sub := ""
-	if len(args) > 0 {
-		sub, args = args[0], args[1:]
-	}
-	switch sub {
-	case "gen":
-		return runNKeyGen(env, args)
-	case "public":
-		return runNKeyPublic(env, args)
-	case "inspect":
-		return runNKeyInspect(env, args)
-	case "export":
-		return runNKeyExport(env, args)
-	case "import":
-		return runNKeyImport(env, args)
-	case "-h", "--help", "help":
-		fmt.Fprint(env.Stdout, nkeyUsage)
-		return ExitOK
-	}
-	fmt.Fprint(env.Stderr, nkeyUsage)
-	return ExitUsage
+	return runSubcommand(env, "nkey", args, nkeyUsage, map[string]func(*Env, []string) int{
+		"gen":     runNKeyGen,
+		"public":  runNKeyPublic,
+		"inspect": runNKeyInspect,
+		"export":  runNKeyExport,
+		"import":  runNKeyImport,
+	})
 }
 
 // nkeyItem is one key read from input.  kp is set for seeds and public
@@ -111,32 +96,25 @@ func wipeItems(items []nkeyItem) {
 // file, or "-" for stdin), one per whitespace-separated word.  Seeds are
 // handled as bytes and the input is wiped afterwards; other words are
 // skipped.  A seed or private key given as the argument itself is refused.
-func readNKeys(env *Env, cmd string, pos []string) ([]nkeyItem, error) {
-	if len(pos) > 1 {
-		return nil, fmt.Errorf("nkey %s: at most one NKEY, FILE or -", cmd)
+func readNKeys(env *Env, pos []string) ([]nkeyItem, error) {
+	name, err := oneOperand(pos, "NKEY, FILE or -")
+	if err != nil {
+		return nil, err
 	}
 	var data []byte
-	src := "stdin"
+	var src string
 	switch {
-	case len(pos) == 0 || pos[0] == "-":
-		b, err := readStdin(env)
-		if err != nil {
+	case keyLike(name):
+		return nil, errKeyLikeArg
+	case name != "-" && validNKey(name):
+		data, src = []byte(name), "argument"
+	default:
+		if data, src, err = readInput(env, name); err != nil {
+			if name != "-" {
+				err = fmt.Errorf("not an nkey, and not readable as a file: %w", err)
+			}
 			return nil, err
 		}
-		data = b
-	case keyLike(pos[0]):
-		return nil, fmt.Errorf("nkey %s: %w", cmd, errKeyLikeArg)
-	default:
-		if _, err := nkeys.Inspect(strings.TrimSpace(pos[0])); err == nil {
-			data = []byte(pos[0])
-			src = "argument"
-			break
-		}
-		b, err := readNamed(env, pos[0])
-		if err != nil {
-			return nil, fmt.Errorf("nkey %s: not an nkey, and not readable as a file: %w", cmd, err)
-		}
-		data, src = b, pos[0]
 	}
 	defer clear(data)
 
@@ -153,7 +131,7 @@ func readNKeys(env *Env, cmd string, pos []string) ([]nkeyItem, error) {
 			if err != nil {
 				kp.Wipe()
 				wipeItems(items)
-				return nil, fmt.Errorf("nkey %s: %s: %w", cmd, src, err)
+				return nil, fmt.Errorf("%s: %w", src, err)
 			}
 			items = append(items, it)
 		case 'P':
@@ -183,11 +161,17 @@ func readNKeys(env *Env, cmd string, pos []string) ([]nkeyItem, error) {
 	}
 	if len(items) == 0 {
 		if privates > 0 {
-			return nil, fmt.Errorf("nkey %s: %s holds an encoded private key (P…), which this tool does not read; use the seed (S…)", cmd, src)
+			return nil, fmt.Errorf("%s holds an encoded private key (P…), which this tool does not read; use the seed (S…)", src)
 		}
-		return nil, fmt.Errorf("nkey %s: no nkeys in %s", cmd, src)
+		return nil, fmt.Errorf("no nkeys in %s", src)
 	}
 	return items, nil
+}
+
+// validNKey reports whether s is a public nkey or ID.
+func validNKey(s string) bool {
+	_, err := nkeys.Inspect(strings.TrimSpace(s))
+	return err == nil
 }
 
 func itemFromPair(kp nkeys.KeyPair, kind nkeys.Kind) (nkeyItem, error) {
@@ -213,13 +197,11 @@ func runNKeyGen(env *Env, args []string) int {
 		return usageExit(err)
 	}
 	if len(pos) != 1 {
-		warnf(env, "nkey gen: give one ROLE: operator, account, user, server, cluster or curve")
-		return ExitUsage
+		return fs.failf(ExitUsage, "give one ROLE: operator, account, user, server, cluster or curve")
 	}
 	role, err := nkeyRole(pos[0])
 	if err != nil {
-		warnf(env, "nkey gen: %v", err)
-		return ExitUsage
+		return fs.failf(ExitUsage, "%v", err)
 	}
 	a := nkeys.AlgEd25519
 	if role == nkeys.PrefixByteCurve {
@@ -227,52 +209,46 @@ func runNKeyGen(env *Env, args []string) int {
 	}
 	if algName != "" {
 		if a, err = nkeyAlg(algName); err != nil {
-			warnf(env, "nkey gen: %v", err)
-			return ExitUsage
+			return fs.failf(ExitUsage, "%v", err)
 		}
 	}
 	kp, err := nkeys.CreatePairWithAlg(role, a)
 	if err != nil {
-		warnf(env, "nkey gen: cannot make %s %s keys: %v", nats.AlgName(a), role, err)
-		return ExitUsage
+		return fs.failf(ExitUsage, "cannot make %s %s keys: %v", nats.AlgName(a), role, err)
 	}
 	defer kp.Wipe()
 	seed, err := kp.Seed()
 	if err != nil {
-		warnf(env, "nkey gen: %v", err)
-		return ExitUnsupported
+		return fs.failf(ExitUnsupported, "%v", err)
 	}
 	defer clear(seed)
 	pub, err := kp.PublicKey()
 	if err != nil {
-		warnf(env, "nkey gen: %v", err)
-		return ExitUnsupported
+		return fs.failf(ExitUnsupported, "%v", err)
 	}
 	line := append(append([]byte(nil), seed...), '\n')
 	defer clear(line)
 	if err := writeOut(env, out, line); err != nil {
-		warnf(env, "nkey gen: %v", err)
-		return ExitIOErr
+		return fs.failf(ExitIOErr, "%v", err)
 	}
 	if pubOut != "" {
 		if err := writeOut(env, pubOut, []byte(pub+"\n")); err != nil {
-			warnf(env, "nkey gen: %v", err)
-			return ExitIOErr
+			return fs.failf(ExitIOErr, "%v", err)
 		}
 	}
 	if out != "" {
-		warnf(env, "nkey gen: wrote a new %s %s seed to %s", nats.AlgName(a), role, out)
+		fs.warnf("wrote a new %s %s seed to %s", nats.AlgName(a), role, out)
 	}
 	switch {
 	case pubOut != "":
-		warnf(env, "nkey gen: public key %s written to %s", nats.Abbrev(pub), pubOut)
+		fs.warnf("public key %s written to %s", nats.Abbrev(pub), pubOut)
 	case a.IsPostQuantum():
-		warnf(env, "nkey gen: public key: %s (the full key: --public-out, or jwt nkey public)", nats.Abbrev(pub))
+		fs.warnf("public key: %s (the full key: --public-out, or jwt nkey public)", nats.Abbrev(pub))
 	default:
-		warnf(env, "nkey gen: public key: %s", pub)
+		fs.warnf("public key: %s", pub)
 	}
 	if id, err := kp.ID(); err == nil && id != pub {
-		warnf(env, "nkey gen: ID: %s", id)
+		fs.warnf("ID: %s", id)
 	}
 	return ExitOK
 }
@@ -285,10 +261,9 @@ func runNKeyPublic(env *Env, args []string) int {
 	if err != nil {
 		return usageExit(err)
 	}
-	items, err := readNKeys(env, "public", pos)
+	items, err := readNKeys(env, pos)
 	if err != nil {
-		warnf(env, "%v", err)
-		return ExitUsage
+		return fs.failf(exitCode(err, ExitKey), "%v", err)
 	}
 	defer wipeItems(items)
 	rc := ExitOK
@@ -297,7 +272,7 @@ func runNKeyPublic(env *Env, args []string) int {
 		case wantID:
 			fmt.Fprintln(env.Stdout, it.id)
 		case it.pub == "":
-			warnf(env, "nkey public: %s is a hash ID; the full public key cannot be recovered from it", nats.Abbrev(it.id))
+			fs.warnf("%s is a hash ID; the full public key cannot be recovered from it", nats.Abbrev(it.id))
 			rc = ExitKey
 		default:
 			fmt.Fprintln(env.Stdout, it.pub)
@@ -312,10 +287,9 @@ func runNKeyInspect(env *Env, args []string) int {
 	if err != nil {
 		return usageExit(err)
 	}
-	items, err := readNKeys(env, "inspect", pos)
+	items, err := readNKeys(env, pos)
 	if err != nil {
-		warnf(env, "%v", err)
-		return ExitUsage
+		return fs.failf(exitCode(err, ExitKey), "%v", err)
 	}
 	defer wipeItems(items)
 	for i, it := range items {
@@ -349,9 +323,10 @@ func runNKeyInspect(env *Env, args []string) int {
 
 func runNKeyExport(env *Env, args []string) int {
 	fs := newFlags(env, "nkey export", "[options] [FILE|-]")
-	var format, kid, out string
+	var kid, out string
+	var format formatFlag
 	var private bool
-	fs.StringVar(&format, "format", "jwk", "output format: jwk or pem")
+	format.register(fs)
 	fs.BoolVar(&private, "private", false, "write private keys for seeds (default: public keys only)")
 	fs.StringVar(&out, "out", "", "write to `FILE` (created 0600; never overwritten) instead of stdout")
 	fs.StringVar(&kid, "kid", "", "kid for JWK output (default: the RFC 7638 thumbprint)")
@@ -359,30 +334,26 @@ func runNKeyExport(env *Env, args []string) int {
 	if err != nil {
 		return usageExit(err)
 	}
-	if format != "jwk" && format != "pem" {
-		warnf(env, "nkey export: --format must be jwk or pem")
-		return ExitUsage
-	}
-	items, err := readNKeys(env, "export", pos)
+	items, err := readNKeys(env, pos)
 	if err != nil {
-		warnf(env, "%v", err)
-		return ExitUsage
+		return fs.failf(exitCode(err, ExitKey), "%v", err)
 	}
 	defer wipeItems(items)
-	var buf []byte
-	defer func() { clear(buf) }()
 	if kid != "" && len(items) > 1 {
-		warnf(env, "nkey export: --kid with more than one key")
-		return ExitUsage
+		return fs.failf(ExitUsage, "--kid with more than one key")
 	}
+	var outs []outKey
+	defer func() {
+		for _, o := range outs {
+			clearKey(o.key)
+		}
+	}()
 	for _, it := range items {
 		switch {
 		case it.pub == "":
-			warnf(env, "nkey export: %s is a hash ID, not a key", nats.Abbrev(it.id))
-			return ExitKey
+			return fs.failf(ExitKey, "%s is a hash ID, not a key", nats.Abbrev(it.id))
 		case it.role == nkeys.PrefixByteCurve:
-			warnf(env, "nkey export: %s is a curve (encryption) key; only signing keys export", nats.Abbrev(it.pub))
-			return ExitUnsupported
+			return fs.failf(ExitUnsupported, "%s is a curve (encryption) key; only signing keys export", nats.Abbrev(it.pub))
 		}
 		var key any
 		if private && it.kind == nkeys.KindSeed {
@@ -391,28 +362,24 @@ func runNKeyExport(env *Env, args []string) int {
 			key, err = nkeys.CryptoPublicKey(it.kp)
 		}
 		if err != nil {
-			warnf(env, "nkey export: %v", err)
-			return ExitUnsupported
+			return fs.failf(ExitUnsupported, "%v", err)
 		}
 		k := kid
 		if k == "" {
 			k, _ = jwk.ThumbprintOf(key)
 		}
-		b, err := formatKey(key, format, k, "", private && it.kind == nkeys.KindSeed)
-		clearKey(key)
-		if err != nil {
-			warnf(env, "nkey export: %v", err)
-			return ExitUnsupported
-		}
-		buf = append(buf, b...)
-		clear(b)
+		outs = append(outs, outKey{key: key, kid: k, label: nats.Abbrev(it.pub)})
 	}
+	buf, err := encodeKeys(outs, format, private)
+	if err != nil {
+		return fs.failf(ExitUnsupported, "%v", err)
+	}
+	defer clear(buf)
 	if err := writeOut(env, out, buf); err != nil {
-		warnf(env, "nkey export: %v", err)
-		return ExitIOErr
+		return fs.failf(ExitIOErr, "%v", err)
 	}
 	if private && !hasSeed(items) {
-		warnf(env, "nkey export: no seeds in the input, so only public keys were written")
+		fs.warnf("no seeds in the input, so only public keys were written")
 	}
 	return ExitOK
 }
@@ -444,39 +411,34 @@ func runNKeyImport(env *Env, args []string) int {
 		return usageExit(err)
 	}
 	if roleName == "" {
-		warnf(env, "nkey import: --role is required")
-		return ExitUsage
+		return fs.failf(ExitUsage, "--role is required")
 	}
 	role, err := nkeyRole(roleName)
-	if err != nil || role == nkeys.PrefixByteCurve {
-		if err == nil {
-			err = errors.New("curve keys cannot be imported; only signing keys")
-		}
-		warnf(env, "nkey import: %v", err)
-		return ExitUsage
-	}
-	keys, src, err := readKeyInput(env, pos)
 	if err != nil {
-		warnf(env, "nkey import: %v", err)
-		return ExitKey
+		return fs.failf(ExitUsage, "%v", err)
+	}
+	if role == nkeys.PrefixByteCurve {
+		return fs.failf(ExitUsage, "curve keys cannot be imported; only signing keys")
+	}
+	keys, src, err := readKeyInput(fs, env, pos)
+	if err != nil {
+		return fs.failf(exitCode(err, ExitKey), "%v", err)
 	}
 	var buf []byte
 	defer func() { clear(buf) }()
 	for _, k := range keys {
 		enc, err := nkeyEncode(role, k.Key, private)
 		if err != nil {
-			warnf(env, "nkey import: %s: %v", k.Label(), err)
-			return ExitUnsupported
+			return fs.failf(ExitUnsupported, "%s: %v", k.Label(), err)
 		}
 		buf = append(append(buf, enc...), '\n')
 		clear(enc)
 	}
 	if private && !anyPrivate(keys) {
-		warnf(env, "nkey import: no private keys in %s, so only public nkeys were written", src)
+		fs.warnf("no private keys in %s, so only public nkeys were written", src)
 	}
 	if err := writeOut(env, out, buf); err != nil {
-		warnf(env, "nkey import: %v", err)
-		return ExitIOErr
+		return fs.failf(ExitIOErr, "%v", err)
 	}
 	return ExitOK
 }
@@ -500,7 +462,7 @@ func nkeyEncode(role nkeys.PrefixByte, key any, private bool) ([]byte, error) {
 			defer clear(raw)
 			return nkeys.EncodeSeedWithAlg(role, nkeys.AlgEd25519, raw)
 		case *mldsa.PrivateKey:
-			a, err := mldsaNKeyAlg(k.PublicKey().Parameters())
+			a, err := nkeyAlg(k.PublicKey().Parameters().String())
 			if err != nil {
 				return nil, err
 			}
@@ -513,23 +475,11 @@ func nkeyEncode(role nkeys.PrefixByte, key any, private bool) ([]byte, error) {
 	case ed25519.PublicKey:
 		return nkeys.EncodeWithAlg(role, nkeys.AlgEd25519, k)
 	case *mldsa.PublicKey:
-		a, err := mldsaNKeyAlg(k.Parameters())
+		a, err := nkeyAlg(k.Parameters().String())
 		if err != nil {
 			return nil, err
 		}
 		return nkeys.EncodeWithAlg(role, a, k.Bytes())
 	}
 	return nil, fmt.Errorf("a %s has no nkey form (nkeys are Ed25519 or ML-DSA)", alg.Describe(key))
-}
-
-func mldsaNKeyAlg(p mldsa.Parameters) (nkeys.Alg, error) {
-	switch p {
-	case mldsa.MLDSA44():
-		return nkeys.AlgMLDSA44, nil
-	case mldsa.MLDSA65():
-		return nkeys.AlgMLDSA65, nil
-	case mldsa.MLDSA87():
-		return nkeys.AlgMLDSA87, nil
-	}
-	return nkeys.AlgUnknown, fmt.Errorf("ML-DSA parameters %s have no nkey form", p)
 }

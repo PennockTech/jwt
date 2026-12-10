@@ -247,7 +247,7 @@ func TestDecodeInputs(t *testing.T) {
 	})
 	t.Run("one bad token among good", func(t *testing.T) {
 		r := runCLI(t, token+"\nnot-a-token\n", false, nil, "--json", "-")
-		if r.code != ExitParse || !strings.HasPrefix(r.stdout, want) || !strings.Contains(r.stderr, "1 shown, 1 failed") {
+		if r.code != ExitParse || !strings.HasPrefix(r.stdout, want) || !strings.Contains(r.stderr, "of 2 tokens, 1 failed") {
 			t.Errorf("got %d %q %q", r.code, r.stdout, r.stderr)
 		}
 	})

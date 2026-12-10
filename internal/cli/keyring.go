@@ -53,7 +53,6 @@ type keyring struct {
 	// byIssuer caches --issuer-from-token lookups.
 	byIssuer map[string][]*remoteSet
 	notes    []string
-	verbose  bool
 	env      *Env
 }
 
@@ -104,7 +103,7 @@ func (k *keyring) setKeys(src string, keys []*jwk.Key) []*jwk.Key {
 // the expected issuer from --issuer, if any.
 func (k *keyring) setup(ko *keyOpts, ro *remoteOpts) (issuer string, status []string, err error) {
 	if ko.any() {
-		keys, notes, err := ko.load(k.env)
+		keys, notes, err := ko.load(k.env, true)
 		k.notes = append(k.notes, notes...)
 		if err != nil {
 			return "", nil, err

@@ -16,26 +16,19 @@ import (
 	"go.pennock.tech/jwt/jose/jwk"
 )
 
-// readKeyInput reads keys from a file argument or stdin.
-func readKeyInput(env *Env, pos []string) ([]*jwk.Key, string, error) {
-	var data []byte
-	var err error
-	src := "stdin"
-	switch {
-	case len(pos) > 1:
-		return nil, "", fmt.Errorf("at most one key file")
-	case len(pos) == 0 || pos[0] == "-":
-		data, err = readStdin(env)
-	default:
-		src = pos[0]
-		data, err = readNamed(env, src)
+// readKeyInput reads keys from the FILE|- operand.
+func readKeyInput(fs *optSet, env *Env, pos []string) ([]*jwk.Key, string, error) {
+	name, err := oneOperand(pos, "key file")
+	if err != nil {
+		return nil, "", err
 	}
+	data, src, err := readInput(env, name)
 	if err != nil {
 		return nil, src, err // readNamed's errors name the file
 	}
 	keys, notes, err := jwk.ParseKeyData(data, src)
 	for _, n := range notes {
-		warnf(env, "%s: %s", src, n)
+		fs.warnf("%s: %s", src, n)
 	}
 	if err != nil {
 		return nil, src, fmt.Errorf("%s: %w", src, err)
@@ -43,41 +36,57 @@ func readKeyInput(env *Env, pos []string) ([]*jwk.Key, string, error) {
 	return keys, src, nil
 }
 
-func runJWK(env *Env, args []string) int {
-	sub := ""
-	if len(args) > 0 {
-		sub, args = args[0], args[1:]
-	}
-	switch sub {
-	case "thumbprint", "public", "convert":
-	default:
-		help := sub == "-h" || sub == "--help" || sub == "help"
-		w := env.Stderr
-		if help {
-			w = env.Stdout
-		}
-		fmt.Fprint(w, `Usage: jwt jwk thumbprint [FILE|-]
+const jwkUsage = `Usage: jwt jwk thumbprint [FILE|-]
        jwt jwk public  [--format jwk|pem] [--out FILE] [FILE|-]
        jwt jwk convert [--format jwk|pem] [--private] [--out FILE] [FILE|-]
 
 Keys may be JWK, JWK Set, PEM or DER.  thumbprint prints each key's
 RFC 7638 SHA-256 thumbprint; public strips private material; convert
-changes format (keeping private material only with --private).  --out
+changes format (keeping private material only with --private).  Several
+keys are written as a JWK Set, or as PEM blocks one after another.  --out
 writes a new file, created 0600, instead of stdout.
-`)
-		if help {
-			return ExitOK
+`
+
+func runJWK(env *Env, args []string) int {
+	return runSubcommand(env, "jwk", args, jwkUsage, map[string]func(*Env, []string) int{
+		"thumbprint": runJWKThumbprint,
+		"public":     func(env *Env, args []string) int { return runJWKWrite(env, "public", args) },
+		"convert":    func(env *Env, args []string) int { return runJWKWrite(env, "convert", args) },
+	})
+}
+
+func runJWKThumbprint(env *Env, args []string) int {
+	fs := newFlags(env, "jwk thumbprint", "[FILE|-]")
+	pos, err := fs.parse(args)
+	if err != nil {
+		return usageExit(err)
+	}
+	keys, _, err := readKeyInput(fs, env, pos)
+	if err != nil {
+		return fs.failf(exitCode(err, ExitKey), "%v", err)
+	}
+	for _, k := range keys {
+		if k.Thumbprint == "" {
+			fs.warnf("skipping an HMAC secret: %v", jwk.ErrSecretThumbprint)
+			continue
 		}
-		return ExitUsage
+		line := k.Thumbprint
+		if k.KID != "" && k.KID != k.Thumbprint {
+			line += "  kid=" + strconv.Quote(k.KID)
+		}
+		fmt.Fprintln(env.Stdout, line)
 	}
+	return ExitOK
+}
+
+// runJWKWrite runs jwk public and jwk convert.
+func runJWKWrite(env *Env, sub string, args []string) int {
 	fs := newFlags(env, "jwk "+sub, "[options] [FILE|-]")
-	format := "jwk"
+	var format formatFlag
+	var out string
 	private := false
-	out := ""
-	if sub != "thumbprint" {
-		fs.StringVar(&format, "format", "jwk", "output format: jwk or pem")
-		fs.StringVar(&out, "out", "", "write to `FILE` (created 0600; never overwritten) instead of stdout")
-	}
+	format.register(fs)
+	fs.StringVar(&out, "out", "", "write to `FILE` (created 0600; never overwritten) instead of stdout")
 	if sub == "convert" {
 		fs.BoolVar(&private, "private", false, "keep private key material")
 	}
@@ -85,76 +94,25 @@ writes a new file, created 0600, instead of stdout.
 	if err != nil {
 		return usageExit(err)
 	}
-	if format != "jwk" && format != "pem" {
-		warnf(env, "jwk: --format must be jwk or pem")
-		return ExitUsage
-	}
-	keys, _, err := readKeyInput(env, pos)
+	keys, _, err := readKeyInput(fs, env, pos)
 	if err != nil {
-		warnf(env, "jwk: %v", err)
-		return ExitKey
+		return fs.failf(exitCode(err, ExitKey), "%v", err)
 	}
-
-	if sub == "thumbprint" {
-		for _, k := range keys {
-			if k.KTY == "oct" {
-				warnf(env, "jwk: skipping an HMAC secret: %v", jwk.ErrSecretThumbprint)
-				continue
-			}
-			tp, err := jwk.ThumbprintOf(k.Key)
-			if err != nil {
-				warnf(env, "jwk: %s: %v", k.Label(), err)
-				return ExitUnsupported
-			}
-			line := tp
-			if k.KID != "" && k.KID != tp {
-				line += "  kid=" + strconv.Quote(k.KID)
-			}
-			fmt.Fprintln(env.Stdout, line)
-		}
-		return ExitOK
-	}
-
-	var jwks [][]byte
-	var buf []byte
-	defer func() {
-		clear(buf)
-		for _, b := range jwks {
-			clear(b)
-		}
-	}()
+	var outs []outKey
 	for _, k := range keys {
 		if !private && k.KTY == "oct" {
-			warnf(env, "jwk: skipping an HMAC secret: it has no public form")
+			fs.warnf("skipping an HMAC secret: it has no public form")
 			continue
 		}
-		if format == "pem" {
-			b, err := jwk.MarshalPEM(k.Key, private)
-			if err != nil {
-				warnf(env, "jwk: %s: %v", k.Label(), err)
-				return ExitUnsupported
-			}
-			buf = append(buf, b...)
-			clear(b)
-			continue
-		}
-		b, err := jwk.Marshal(k.Key, k.KID, k.Alg, k.Use, private)
-		if err != nil {
-			warnf(env, "jwk: %s: %v", k.Label(), err)
-			return ExitUnsupported
-		}
-		jwks = append(jwks, b)
+		outs = append(outs, outKey{key: k.Key, kid: k.KID, alg: k.Alg, use: k.Use, label: k.Label()})
 	}
-	switch {
-	case format == "pem":
-	case len(jwks) == 1:
-		buf = append(jwks[0], '\n')
-	case len(jwks) > 1:
-		buf = append(append([]byte(`{"keys":[`), bytes.Join(jwks, []byte(","))...), "]}\n"...)
+	buf, err := encodeKeys(outs, format, private)
+	if err != nil {
+		return fs.failf(ExitUnsupported, "%v", err)
 	}
+	defer clear(buf)
 	if err := writeOut(env, out, buf); err != nil {
-		warnf(env, "jwk: %v", err)
-		return ExitIOErr
+		return fs.failf(ExitIOErr, "%v", err)
 	}
 	return ExitOK
 }
@@ -203,12 +161,10 @@ func runJWKS(env *Env, args []string) int {
 		return usageExit(err)
 	}
 	if err := d.resolve(env); err != nil {
-		warnf(env, "%v", err)
-		return ExitUsage
+		return fs.failf(ExitUsage, "%v", err)
 	}
 	if (issuer != "") == (len(pos) == 1) || len(pos) > 1 {
-		warnf(env, "jwks: give one URL or FILE, or --issuer URL")
-		return ExitUsage
+		return fs.failf(ExitUsage, "give one URL or FILE, or --issuer URL")
 	}
 	f := newFetcher(env, insecure, verbose, noCC)
 	var leading []string
@@ -217,8 +173,7 @@ func runJWKS(env *Env, args []string) int {
 	case issuer != "":
 		m, err := f.Discover(context.Background(), issuer, false)
 		if err != nil {
-			warnf(env, "jwks: %v", err)
-			return ExitKey
+			return fs.failf(ExitKey, "%v", err)
 		}
 		leading = append(leading, "issuer "+m.Issuer+": metadata from "+m.URL)
 		if len(m.SigningAlgs) > 0 {
@@ -229,8 +184,7 @@ func runJWKS(env *Env, args []string) int {
 	case isURL(pos[0]):
 		doc, err := f.Get(context.Background(), pos[0], false)
 		if err != nil {
-			warnf(env, "jwks: %v", err)
-			return ExitKey
+			return fs.failf(ExitKey, "%v", err)
 		}
 		how := "fetched"
 		if doc.Cached {
@@ -238,27 +192,22 @@ func runJWKS(env *Env, args []string) int {
 		}
 		leading = append(leading, fmt.Sprintf("JWK Set <%s> (%s)", pos[0], how))
 		data = doc.Body
-	case pos[0] == "-":
-		data, err = readStdin(env)
 	default:
-		data, err = readNamed(env, pos[0])
-		leading = append(leading, "JWK Set "+pos[0])
-	}
-	if err != nil {
-		warnf(env, "jwks: %v", err)
-		return ExitKey
+		var src string
+		if data, src, err = readInput(env, pos[0]); err != nil {
+			return fs.failf(exitCode(err, ExitKey), "%v", err)
+		}
+		leading = append(leading, "JWK Set "+src)
 	}
 
 	var set struct {
 		Keys []jsontext.Value `json:"keys"`
 	}
 	if err := json.Unmarshal(data, &set, json.RejectUnknownMembers(false)); err != nil {
-		warnf(env, "jwks: not a JWK Set: %v", err)
-		return ExitParse
+		return fs.failf(ExitParse, "not a JWK Set: %v", err)
 	}
 	if set.Keys == nil {
-		warnf(env, `jwks: not a JWK Set: no "keys" array (for a single key, use jwt jwk public)`)
-		return ExitParse
+		return fs.failf(ExitParse, `not a JWK Set: no "keys" array (for a single key, use jwt jwk public)`)
 	}
 	type info struct {
 		key *jwk.Key
@@ -301,9 +250,6 @@ func runJWKS(env *Env, args []string) int {
 				return []string{"SKIPPED: " + in.err.Error()}
 			}
 			out := []string{alg.Describe(alg.PublicOf(in.key.Key))}
-			if in.key.KTY == "oct" {
-				out[0] = alg.Describe(in.key.Key)
-			}
 			for _, a := range alg.ForKey(in.key.Key) {
 				if in.key.Alg != "" && a.Name != in.key.Alg {
 					continue
@@ -332,15 +278,12 @@ func runJWKS(env *Env, args []string) int {
 		case "alg":
 			var name string
 			if json.Unmarshal(raw, &name) == nil {
-				if a, ok := alg.Lookup(name); ok {
-					switch a.Status {
-					case alg.Deprecated:
-						return []string{"DEPRECATED: " + a.Note}
-					case alg.Draft:
-						return []string{a.Note}
-					}
-				} else {
+				a, ok := alg.Lookup(name)
+				if !ok {
 					return []string{"WARNING: UNKNOWN ALG"}
+				}
+				if n := a.StatusNote(); n != "" {
+					return []string{n}
 				}
 			}
 		case "use":
@@ -356,8 +299,7 @@ func runJWKS(env *Env, args []string) int {
 	}
 	var out bytes.Buffer
 	if err := p.Print(&out, data, leading...); err != nil {
-		warnf(env, "jwks: %v", err)
-		return ExitParse
+		return fs.failf(ExitParse, "%v", err)
 	}
 	_, _ = env.Stdout.Write(out.Bytes())
 	if !d.comments {

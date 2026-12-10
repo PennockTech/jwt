@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -26,28 +27,24 @@ func runBase64(env *Env, args []string) int {
 	if err != nil {
 		return usageExit(err)
 	}
-	if len(pos) > 1 {
-		warnf(env, "base64url: at most one input file")
-		return ExitUsage
-	}
-	var in []byte
-	if len(pos) == 0 || pos[0] == "-" {
-		in, err = readStdin(env)
-	} else {
-		in, err = readNamed(env, pos[0])
-	}
+	name, err := oneOperand(pos, "input file")
 	if err != nil {
-		warnf(env, "%v", err)
-		return ExitParse
+		return fs.failf(ExitUsage, "%v", err)
+	}
+	in, _, err := readInput(env, name)
+	if err != nil {
+		return fs.failf(exitCode(err, ExitParse), "%v", err)
 	}
 	if decode {
-		return base64Decode(env, in, strict, std, pad)
+		out, err := base64Decode(in, strict, std, pad)
+		if err != nil {
+			return fs.failf(ExitParse, "%v", err)
+		}
+		_, _ = env.Stdout.Write(out)
+		return ExitOK
 	}
 	if pemLabel != "" {
-		if err := pem.Encode(env.Stdout, &pem.Block{Type: pemLabel, Bytes: in}); err != nil {
-			warnf(env, "%v", err)
-			return ExitParse
-		}
+		_ = pem.Encode(env.Stdout, &pem.Block{Type: pemLabel, Bytes: in})
 		return ExitOK
 	}
 	enc := base64.RawURLEncoding
@@ -73,40 +70,29 @@ func runBase64(env *Env, args []string) int {
 	return ExitOK
 }
 
-func base64Decode(env *Env, in []byte, strict, std, pad bool) int {
+// base64Decode decodes in: the contents of PEM armour, strictly in the
+// chosen alphabet and padding, or leniently.
+func base64Decode(in []byte, strict, std, pad bool) ([]byte, error) {
 	trimmed := bytes.TrimSpace(in)
 	if bytes.HasPrefix(trimmed, []byte("-----BEGIN ")) {
 		block, _ := pem.Decode(trimmed)
 		if block == nil {
-			warnf(env, "base64url: malformed PEM")
-			return ExitParse
+			return nil, errors.New("malformed PEM")
 		}
-		env.Stdout.Write(block.Bytes)
-		return ExitOK
+		return block.Bytes, nil
 	}
-	if strict {
-		enc := b64.Strict
-		switch {
-		case std && pad:
-			enc = base64.StdEncoding.Strict()
-		case std:
-			enc = base64.RawStdEncoding.Strict()
-		case pad:
-			enc = base64.URLEncoding.Strict()
-		}
-		out, err := enc.DecodeString(string(trimmed))
-		if err != nil {
-			warnf(env, "base64url: %v", err)
-			return ExitParse
-		}
-		env.Stdout.Write(out)
-		return ExitOK
+	if !strict {
+		out, _, err := b64.DecodeLenient(string(trimmed))
+		return out, err
 	}
-	out, _, err := b64.DecodeLenient(string(trimmed))
-	if err != nil {
-		warnf(env, "base64url: %v", err)
-		return ExitParse
+	enc := b64.Strict
+	switch {
+	case std && pad:
+		enc = base64.StdEncoding.Strict()
+	case std:
+		enc = base64.RawStdEncoding.Strict()
+	case pad:
+		enc = base64.URLEncoding.Strict()
 	}
-	env.Stdout.Write(out)
-	return ExitOK
+	return enc.DecodeString(string(trimmed))
 }

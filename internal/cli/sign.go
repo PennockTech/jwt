@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 	"go.pennock.tech/jwt/jose/alg"
 	"go.pennock.tech/jwt/jose/jwk"
 	"go.pennock.tech/jwt/jose/jws"
+	"go.pennock.tech/jwt/nats"
 )
 
 // whenFlag is a time given as a duration from now ("1h", "-5m", "30d",
@@ -76,20 +78,19 @@ func parseDuration(s string) (time.Duration, error) {
 	return total, nil
 }
 
-// setTimes rewrites the named top-level members of a JSON object, replacing
-// them in place or appending them, and returns the object compacted.  Other
-// members' values are kept verbatim (numbers keep their exact text).
-func setTimes(obj []byte, set map[string]int64, order []string) ([]byte, error) {
-	dec := jsontext.NewDecoder(bytes.NewReader(obj))
-	var out bytes.Buffer
-	enc := jsontext.NewEncoder(&out)
+// member is one member of a JSON object, its value kept verbatim.
+type member struct {
+	name string
+	val  jsontext.Value
+}
+
+// readObject reads the members of a JSON object, in order.
+func readObject(b []byte) ([]member, error) {
+	dec := jsontext.NewDecoder(bytes.NewReader(b))
 	if tok, err := dec.ReadToken(); err != nil || tok.Kind() != '{' {
-		return nil, errors.New("payload is not a JSON object")
+		return nil, errors.New("not a JSON object")
 	}
-	if err := enc.WriteToken(jsontext.BeginObject); err != nil {
-		return nil, err
-	}
-	done := map[string]bool{}
+	var out []member
 	for dec.PeekKind() != '}' {
 		tok, err := dec.ReadToken()
 		if err != nil {
@@ -100,121 +101,119 @@ func setTimes(obj []byte, set map[string]int64, order []string) ([]byte, error) 
 		if err != nil {
 			return nil, err
 		}
-		if err := enc.WriteToken(jsontext.String(name)); err != nil {
+		out = append(out, member{name, val.Clone()})
+	}
+	return out, nil
+}
+
+// writeObject writes members as a compact JSON object.
+func writeObject(members []member) ([]byte, error) {
+	var out bytes.Buffer
+	enc := jsontext.NewEncoder(&out)
+	if err := enc.WriteToken(jsontext.BeginObject); err != nil {
+		return nil, err
+	}
+	for _, m := range members {
+		if err := enc.WriteToken(jsontext.String(m.name)); err != nil {
 			return nil, err
 		}
-		if v, ok := set[name]; ok {
-			done[name] = true
-			err = enc.WriteToken(jsontext.Int(v))
-		} else {
-			err = enc.WriteValue(val)
-		}
-		if err != nil {
+		if err := enc.WriteValue(m.val); err != nil {
 			return nil, err
+		}
+	}
+	if err := enc.WriteToken(jsontext.EndObject); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSpace(out.Bytes()), nil
+}
+
+// setTimes rewrites the named top-level members of a JSON object, replacing
+// them in place or appending them in the given order, and returns the
+// object compacted.  Other members' values are kept verbatim (numbers keep
+// their exact text).
+func setTimes(obj []byte, set map[string]int64, order []string) ([]byte, error) {
+	members, err := readObject(obj)
+	if err != nil {
+		return nil, fmt.Errorf("payload: %w", err)
+	}
+	num := func(n int64) jsontext.Value { return jsontext.Value(strconv.FormatInt(n, 10)) }
+	done := map[string]bool{}
+	for i, m := range members {
+		if v, ok := set[m.name]; ok {
+			members[i].val = num(v)
+			done[m.name] = true
 		}
 	}
 	for _, n := range order {
 		if v, ok := set[n]; ok && !done[n] {
-			if err := enc.WriteToken(jsontext.String(n)); err != nil {
-				return nil, err
-			}
-			if err := enc.WriteToken(jsontext.Int(v)); err != nil {
-				return nil, err
-			}
+			members = append(members, member{n, num(v)})
 		}
 	}
-	if err := enc.WriteToken(jsontext.EndObject); err != nil {
-		return nil, err
-	}
-	return bytes.TrimSpace(out.Bytes()), nil
+	return writeObject(members)
 }
 
-// header builds the protected header: alg, kid, typ, then any extra
-// members from --header-file in their order.
+// buildHeader builds the protected header: alg, kid, typ, then any extra
+// members from --header-file in their order.  A kid or typ there wins.
 func buildHeader(algName, kid, typ string, extra []byte) ([]byte, error) {
-	var out bytes.Buffer
-	enc := jsontext.NewEncoder(&out)
-	write := func(toks ...jsontext.Token) error {
-		for _, t := range toks {
-			if err := enc.WriteToken(t); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	if err := write(jsontext.BeginObject, jsontext.String("alg"), jsontext.String(algName)); err != nil {
-		return nil, err
-	}
-	have := map[string]bool{"alg": true}
-	var extras []struct {
-		name string
-		val  jsontext.Value
-	}
+	var extras []member
 	if len(extra) > 0 {
-		dec := jsontext.NewDecoder(bytes.NewReader(extra))
-		if tok, err := dec.ReadToken(); err != nil || tok.Kind() != '{' {
-			return nil, errors.New("--header-file: not a JSON object")
+		var err error
+		if extras, err = readObject(extra); err != nil {
+			return nil, fmt.Errorf("--header-file: %w", err)
 		}
-		for dec.PeekKind() != '}' {
-			tok, err := dec.ReadToken()
-			if err != nil {
-				return nil, fmt.Errorf("--header-file: %w", err)
+	}
+	str := func(s string) jsontext.Value { v, _ := jsontext.AppendQuote(nil, s); return v }
+	out := []member{{"alg", str(algName)}}
+	have := map[string]bool{}
+	for _, m := range extras {
+		have[m.name] = true
+		switch m.name {
+		case "alg":
+			var a string
+			if json.Unmarshal(m.val, &a) != nil || a != algName {
+				return nil, fmt.Errorf("--header-file: alg %s conflicts with the signing alg %q (use --alg)", m.val, algName)
 			}
-			n := tok.String()
-			val, err := dec.ReadValue()
-			if err != nil {
-				return nil, fmt.Errorf("--header-file: %w", err)
+		case "b64":
+			if string(m.val) == "false" {
+				return nil, errors.New(`--header-file: "b64": false (RFC 7797) is not supported`)
 			}
-			switch n {
-			case "alg":
-				var a string
-				if jsontextString(val, &a) != nil || a != algName {
-					return nil, fmt.Errorf("--header-file: alg %s conflicts with the signing alg %q (use --alg)", val, algName)
-				}
-				continue
-			case "b64":
-				if string(val) == "false" {
-					return nil, errors.New(`--header-file: "b64": false (RFC 7797) is not supported`)
-				}
-			}
-			extras = append(extras, struct {
-				name string
-				val  jsontext.Value
-			}{n, val.Clone()})
-			have[n] = true
 		}
 	}
 	if kid != "" && !have["kid"] {
-		if err := write(jsontext.String("kid"), jsontext.String(kid)); err != nil {
-			return nil, err
-		}
+		out = append(out, member{"kid", str(kid)})
 	}
 	if typ != "" && !have["typ"] {
-		if err := write(jsontext.String("typ"), jsontext.String(typ)); err != nil {
-			return nil, err
+		out = append(out, member{"typ", str(typ)})
+	}
+	for _, m := range extras {
+		if m.name != "alg" {
+			out = append(out, m)
 		}
 	}
-	for _, e := range extras {
-		if err := enc.WriteToken(jsontext.String(e.name)); err != nil {
-			return nil, err
-		}
-		if err := enc.WriteValue(e.val); err != nil {
-			return nil, err
-		}
-	}
-	if err := enc.WriteToken(jsontext.EndObject); err != nil {
-		return nil, err
-	}
-	return bytes.TrimSpace(out.Bytes()), nil
+	return writeObject(out)
 }
 
-func jsontextString(v jsontext.Value, s *string) error {
-	tok, err := jsontext.NewDecoder(bytes.NewReader(v)).ReadToken()
-	if err != nil || tok.Kind() != '"' {
-		return errors.New("not a string")
+// mldsaOpts are the ML-DSA context options of sign and verify.
+type mldsaOpts struct {
+	ctx  string
+	nats bool
+}
+
+func (m *mldsaOpts) register(fs *optSet) {
+	fs.StringVar(&m.ctx, "mldsa-context", "", "ML-DSA context `STRING` (RFC 9964 requires empty, the default)")
+	fs.BoolVar(&m.nats, "nats-mldsa-context", false, fmt.Sprintf("use the ML-DSA context %q that nats-io/jwt uses (not RFC 9964)", nats.MLDSAContext))
+}
+
+// context is the ML-DSA context to use.  The NATS context is used only
+// when asked for: RFC 9964 requires the empty one.
+func (m *mldsaOpts) context() (string, error) {
+	if !m.nats {
+		return m.ctx, nil
 	}
-	*s = tok.String()
-	return nil
+	if m.ctx != "" && m.ctx != nats.MLDSAContext {
+		return "", usageError{errors.New("--mldsa-context and --nats-mldsa-context conflict")}
+	}
+	return nats.MLDSAContext, nil
 }
 
 func runSign(env *Env, args []string) int {
@@ -222,14 +221,13 @@ func runSign(env *Env, args []string) int {
 		"Signs the payload (a JSON object; default stdin) and prints the compact token.")
 	var (
 		ko                    keyOpts
+		mo                    mldsaOpts
 		algName, kid, typ     string
 		noKid, noTyp          bool
 		headerFile            string
 		iat                   bool
 		exp, nbf              whenFlag
 		deterministic         bool
-		mldsaCtx              string
-		natsCtx               bool
 		allowWeak, anyPayload bool
 		compact               bool
 	)
@@ -244,8 +242,7 @@ func runSign(env *Env, args []string) int {
 	fs.Var(&exp, "exp", "set exp: duration from now (1h, 30d), RFC 3339 time, or epoch seconds")
 	fs.Var(&nbf, "nbf", "set nbf: duration from now (-5m), RFC 3339 time, or epoch seconds")
 	fs.BoolVar(&deterministic, "deterministic", false, "ML-DSA/SLH-DSA: deterministic rather than hedged signing (reproducible output)")
-	fs.StringVar(&mldsaCtx, "mldsa-context", "", "ML-DSA context `STRING` (RFC 9964 requires empty, the default)")
-	fs.BoolVar(&natsCtx, "nats-mldsa-context", false, fmt.Sprintf("use the ML-DSA context %q that nats-io/jwt uses (not RFC 9964)", natsMLDSAContext))
+	mo.register(fs)
 	fs.BoolVar(&allowWeak, "allow-weak-crypto", false, "sign with a key below the minimum strength")
 	fs.BoolVar(&anyPayload, "any-payload", false, "sign the input bytes exactly, even if not a JSON object")
 	fs.BoolVar(&compact, "compact", false, "minify the JSON payload before signing")
@@ -253,47 +250,34 @@ func runSign(env *Env, args []string) int {
 	if err != nil {
 		return usageExit(err)
 	}
-	usage := func(format string, a ...any) int {
-		warnf(env, "sign: "+format, a...)
-		return ExitUsage
-	}
-	if len(pos) > 1 {
-		return usage("at most one payload file")
+	name, err := oneOperand(pos, "payload file")
+	if err != nil {
+		return fs.failf(ExitUsage, "%v", err)
 	}
 	if !ko.any() {
-		return usage("%v", errNoKeys)
+		return fs.failf(ExitUsage, "%v", errNoKeys)
 	}
-	if natsCtx {
-		if mldsaCtx != "" && mldsaCtx != natsMLDSAContext {
-			return usage("--mldsa-context and --nats-mldsa-context conflict")
-		}
-		mldsaCtx = natsMLDSAContext
+	mldsaCtx, err := mo.context()
+	if err != nil {
+		return fs.failf(ExitUsage, "%v", err)
 	}
 	if anyPayload && (iat || exp.set || nbf.set || compact) {
-		return usage("--any-payload cannot be combined with --iat, --exp, --nbf or --compact")
+		return fs.failf(ExitUsage, "--any-payload cannot be combined with --iat, --exp, --nbf or --compact")
 	}
 
 	// Payload.
-	var payload []byte
-	switch {
-	case len(pos) == 0 || pos[0] == "-":
-		if len(pos) == 0 && env.StdinIsTTY {
-			return usage("no payload: give a file, or pipe the JSON on stdin")
-		}
-		payload, err = readStdin(env)
-	default:
-		payload, err = readNamed(env, pos[0])
+	if len(pos) == 0 && env.StdinIsTTY {
+		return fs.failf(ExitUsage, "no payload: give a file, or pipe the JSON on stdin")
 	}
+	payload, _, err := readInput(env, name)
 	if err != nil {
-		warnf(env, "sign: payload: %v", err)
-		return ExitParse
+		return fs.failf(exitCode(err, ExitParse), "payload: %v", err)
 	}
 	if !anyPayload {
 		payload = bytes.TrimSpace(payload)
 		v := jsontext.Value(payload)
 		if !v.IsValid() || v.Kind() != '{' {
-			warnf(env, "sign: payload must be one JSON object (no duplicate names, valid UTF-8); use --any-payload to sign arbitrary bytes")
-			return ExitParse
+			return fs.failf(ExitParse, "payload must be one JSON object (no duplicate names, valid UTF-8); use --any-payload to sign arbitrary bytes")
 		}
 		now := env.Now()
 		set := map[string]int64{}
@@ -307,43 +291,38 @@ func runSign(env *Env, args []string) int {
 			if f.w.set {
 				n, err := f.w.resolve(now)
 				if err != nil {
-					return usage("--%s: %v", f.name, err)
+					return fs.failf(ExitUsage, "--%s: %v", f.name, err)
 				}
 				set[f.name] = n
 			}
 		}
-		if len(set) > 0 {
-			if payload, err = setTimes(payload, set, []string{"iat", "nbf", "exp"}); err != nil {
-				warnf(env, "sign: %v", err)
-				return ExitParse
-			}
-		} else if compact {
-			v := jsontext.Value(payload).Clone()
-			if err := v.Compact(); err != nil {
-				warnf(env, "sign: %v", err)
-				return ExitParse
-			}
+		switch {
+		case len(set) > 0:
+			payload, err = setTimes(payload, set, []string{"iat", "nbf", "exp"})
+		case compact:
+			v := v.Clone()
+			err = v.Compact()
 			payload = v
+		}
+		if err != nil {
+			return fs.failf(ExitParse, "%v", err)
 		}
 	}
 
 	// Key.
-	keys, notes, err := ko.loadPrivate(env)
+	keys, notes, err := ko.load(env, false)
 	for _, n := range notes {
-		warnf(env, "%s", n)
+		fs.warnf("%s", n)
 	}
 	if err != nil {
-		warnf(env, "sign: %v", err)
-		return ExitKey
+		return fs.failf(exitCode(err, ExitKey), "%v", err)
 	}
 	if len(keys) != 1 {
-		warnf(env, "sign: need exactly one signing key, found %d", len(keys))
-		return ExitKey
+		return fs.failf(ExitKey, "need exactly one signing key, found %d", len(keys))
 	}
 	key := keys[0]
 	if !alg.IsPrivate(key.Key) {
-		warnf(env, "sign: %s is not a private key", key.Describe())
-		return ExitKey
+		return fs.failf(ExitKey, "%s is not a private key", key.Describe())
 	}
 
 	// Algorithm.
@@ -352,53 +331,45 @@ func runSign(env *Env, args []string) int {
 	case algName != "":
 		var ok bool
 		if a, ok = alg.Lookup(algName); !ok {
-			return usage("unknown algorithm %q (known: %s)", algName, strings.Join(alg.Names(), " "))
+			return fs.failf(ExitUsage, "unknown algorithm %q (known: %s)", algName, strings.Join(alg.Names(), " "))
 		}
 	case key.Alg != "":
 		var ok bool
 		if a, ok = alg.Lookup(key.Alg); !ok {
-			warnf(env, "sign: the key's JWK alg %q is not supported", key.Alg)
-			return ExitUnsupported
+			return fs.failf(ExitUnsupported, "the key's JWK alg %q is not supported", key.Alg)
 		}
 	default:
 		if a, err = alg.Default(key.Key); err != nil {
-			warnf(env, "sign: %v", err)
-			return ExitUnsupported
+			return fs.failf(ExitUnsupported, "%v", err)
 		}
 	}
-	if a.Family == alg.FamNone || a.NoSign {
-		warnf(env, "sign: %s cannot be used to sign", a.Name)
-		return ExitPolicy
+	if !a.CanSign() {
+		return fs.failf(ExitPolicy, "%s cannot be used to sign", a.Name)
 	}
 	if key.Alg != "" && key.Alg != a.Name {
-		warnf(env, "sign: the key is restricted to alg %q", key.Alg)
-		return ExitKey
+		return fs.failf(ExitKey, "the key is restricted to alg %q", key.Alg)
 	}
 	if err := a.KeyCompatible(key.Key); err != nil {
-		warnf(env, "sign: %v", err)
-		return ExitKey
+		return fs.failf(ExitKey, "%v", err)
 	}
 	if as := alg.Assess(a, key.Key); as.Weak {
 		if !allowWeak {
-			warnf(env, "sign: WEAK: %s (use --allow-weak-crypto to override)", as.Reason)
-			return ExitPolicy
+			return fs.failf(ExitPolicy, "WEAK: %s (use --allow-weak-crypto to override)", as.Reason)
 		}
-		warnf(env, "sign: WEAK: %s (accepted: --allow-weak-crypto)", as.Reason)
+		fs.warnf("WEAK: %s (accepted: --allow-weak-crypto)", as.Reason)
 	}
-	switch a.Status {
-	case alg.Deprecated:
-		warnf(env, "sign: DEPRECATED: %s", a.Note)
-	case alg.Draft:
-		warnf(env, "sign: %s", a.Note)
+	if n := a.StatusNote(); n != "" {
+		fs.warnf("%s", n)
 	}
 
 	// Header.
-	if noKid {
+	switch {
+	case noKid:
 		kid = ""
-	} else if kid == "" {
+	case kid == "":
 		kid = key.KID
 		if kid == "" {
-			kid, _ = jwk.ThumbprintOf(key.Key) // none for HMAC keys
+			kid = key.Thumbprint // none for HMAC keys
 		}
 	}
 	if noTyp {
@@ -407,22 +378,19 @@ func runSign(env *Env, args []string) int {
 	var extra []byte
 	if headerFile != "" {
 		if extra, err = readNamed(env, headerFile); err != nil {
-			warnf(env, "sign: --header-file %v", err)
-			return ExitParse
+			return fs.failf(exitCode(err, ExitParse), "--header-file %v", err)
 		}
 	}
 	header, err := buildHeader(a.Name, kid, typ, extra)
 	if err != nil {
-		warnf(env, "sign: %v", err)
-		return ExitParse
+		return fs.failf(ExitParse, "%v", err)
 	}
 
 	input := b64.EncodeURL(header) + "." + b64.EncodeURL(payload)
 	opts := &alg.Options{MLDSAContext: mldsaCtx, Deterministic: deterministic}
 	sig, err := a.Sign(rand.Reader, key.Key, []byte(input), opts)
 	if err != nil {
-		warnf(env, "sign: %v", err)
-		return ExitKey
+		return fs.failf(ExitKey, "%v", err)
 	}
 	token := input + "." + b64.EncodeURL(sig)
 
@@ -437,8 +405,7 @@ func runSign(env *Env, args []string) int {
 		})
 	}
 	if err != nil {
-		warnf(env, "sign: internal error: the new token does not verify: %v", err)
-		return ExitSignature
+		return fs.failf(ExitSignature, "internal error: the new token does not verify: %v", err)
 	}
 	fmt.Fprintln(env.Stdout, token)
 	return ExitOK

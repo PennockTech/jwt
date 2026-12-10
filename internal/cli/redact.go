@@ -64,6 +64,44 @@ func readNamed(env *Env, name string) ([]byte, error) {
 	return b, nil
 }
 
+// readInput reads the file named by a command-line value, or stdin for
+// "-", and returns a label for it: the name, or "stdin".
+func readInput(env *Env, name string) ([]byte, string, error) {
+	if name == "-" {
+		b, err := readStdin(env)
+		return b, "stdin", err
+	}
+	b, err := readNamed(env, name)
+	return b, name, err
+}
+
+// oneOperand returns a command's single optional FILE|- operand: "-" when
+// there is none.
+func oneOperand(pos []string, what string) (string, error) {
+	switch len(pos) {
+	case 0:
+		return "-", nil
+	case 1:
+		return pos[0], nil
+	}
+	return "", usageError{fmt.Errorf("at most one %s", what)}
+}
+
+// usageError marks a mistake in how a command was used, as opposed to a
+// problem with its input.
+type usageError struct{ error }
+
+func (e usageError) Unwrap() error { return e.error }
+
+// exitCode is the exit code for err: ExitUsage for a usage error, a
+// command-line value refused as key material, or no key source; else code.
+func exitCode(err error, code int) int {
+	if _, ok := errors.AsType[usageError](err); ok || errors.Is(err, errKeyLikeArg) || errors.Is(err, errNoKeys) {
+		return ExitUsage
+	}
+	return code
+}
+
 // MaxInput is the most that any input (a file, stdin) may hold.
 const MaxInput = 64 << 20
 

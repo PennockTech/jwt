@@ -96,7 +96,7 @@ func TestOptParseErrors(t *testing.T) {
 			t.Errorf("%q: got %v, want %q", c.args, err, c.msg)
 			continue
 		}
-		if usageExit(err) != ExitUsage || !strings.Contains(f.stderr.String(), "jwt test: "+err.Error()) || !strings.Contains(f.stderr.String(), "jwt test --help") {
+		if usageExit(err) != ExitUsage || !strings.Contains(f.stderr.String(), "jwt: test: "+err.Error()) || !strings.Contains(f.stderr.String(), "jwt help test") {
 			t.Errorf("%q: stderr %q", c.args, f.stderr)
 		}
 	}

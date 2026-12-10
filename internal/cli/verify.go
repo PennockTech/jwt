@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -19,11 +18,6 @@ import (
 	"go.pennock.tech/jwt/nats"
 )
 
-// natsMLDSAContext is the FIPS 204 context string that nats-io/jwt v2.9.0
-// uses for ML-DSA JWTs.  RFC 9964 requires the empty context, so this is
-// only ever used when asked for.
-const natsMLDSAContext = nats.MLDSAContext
-
 // policyOpts are the verification policy flags.
 type policyOpts struct {
 	algs              stringList
@@ -32,8 +26,7 @@ type policyOpts struct {
 	allowWeak         bool
 	ignoreUnknownCrit bool
 	noDraftAlgs       bool
-	mldsaContext      string
-	natsContext       bool
+	mldsa             mldsaOpts
 	diagnose          bool
 }
 
@@ -44,8 +37,7 @@ func (p *policyOpts) register(fs *optSet) {
 	fs.BoolVar(&p.allowWeak, "allow-weak-crypto", false, "accept keys below the minimum strength (eg RSA < 2048 bits, short HMAC secrets)")
 	fs.BoolVar(&p.ignoreUnknownCrit, "ignore-unknown-crit", false, `accept "crit" header names this tool does not implement`)
 	fs.BoolVar(&p.noDraftAlgs, "no-draft-algs", false, "refuse algorithms only defined in Internet-Drafts (SLH-DSA)")
-	fs.StringVar(&p.mldsaContext, "mldsa-context", "", "ML-DSA context `STRING` (RFC 9964 requires empty, the default)")
-	fs.BoolVar(&p.natsContext, "nats-mldsa-context", false, fmt.Sprintf("use the ML-DSA context %q that nats-io/jwt uses (not RFC 9964)", natsMLDSAContext))
+	p.mldsa.register(fs)
 	fs.BoolVar(&p.diagnose, "diagnose", false, "on failure, try likely mistakes (ML-DSA context, newline in secret, kid) and report what would have verified")
 }
 
@@ -64,12 +56,9 @@ func (p *policyOpts) policy() (jws.Policy, error) {
 			algs = append(algs, al.Name)
 		}
 	}
-	ctx := p.mldsaContext
-	if p.natsContext {
-		if ctx != "" && ctx != natsMLDSAContext {
-			return jws.Policy{}, errors.New("--mldsa-context and --nats-mldsa-context conflict")
-		}
-		ctx = natsMLDSAContext
+	ctx, err := p.mldsa.context()
+	if err != nil {
+		return jws.Policy{}, err
 	}
 	return jws.Policy{
 		Algs:              algs,
@@ -153,135 +142,47 @@ func runVerify(env *Env, args []string) int {
 		return usageExit(err)
 	}
 	if err := d.resolve(env); err != nil {
-		warnf(env, "%v", err)
-		return ExitUsage
+		return fs.failf(ExitUsage, "%v", err)
 	}
-	pol, err := po.policy()
-	if err != nil {
-		warnf(env, "%v", err)
-		return ExitUsage
-	}
-	issuerKeys, err := resolveIssuerKeys(env, natsIssuerKeys, natsIssuerSeeds)
-	if err != nil {
-		warnf(env, "%v", err)
-		return ExitUsage
-	}
-	// With no key source, only NATS tokens (which carry or name their
-	// issuer key) and --allow-none tokens can be verified.
-	noSources := !ko.any() && !ro.any()
 	if ro.issuer != "" && ro.issuerFromToken {
-		warnf(env, "verify: --issuer and --issuer-from-token conflict")
-		return ExitUsage
+		return fs.failf(ExitUsage, "--issuer and --issuer-from-token conflict")
 	}
-	ring := &keyring{
-		f:        newFetcher(env, in.insecureHTTP, in.verbose, ro.noCache),
-		byIssuer: map[string][]*remoteSet{},
-		verbose:  in.verbose,
-		env:      env,
+	vr := &verifier{
+		env:       env,
+		co:        &co,
+		diagnose:  po.diagnose,
+		verbose:   in.verbose,
+		fromToken: ro.issuerFromToken,
+		// With no key source, only NATS tokens (which carry or name their
+		// issuer key) and --allow-none tokens can be verified.
+		noSources: !ko.any() && !ro.any(),
+		ring: &keyring{
+			f:        newFetcher(env, in.insecureHTTP, in.verbose, ro.noCache),
+			byIssuer: map[string][]*remoteSet{},
+			env:      env,
+		},
 	}
-	issuer, setupStatus, err := ring.setup(&ko, &ro)
-	reportNotes := func(always bool) {
-		for _, n := range ring.notes {
-			if always || in.verbose {
-				warnf(env, "%s", n)
-			}
-		}
-		ring.notes = nil
+	if vr.pol, err = po.policy(); err != nil {
+		return fs.failf(ExitUsage, "%v", err)
 	}
+	if vr.issuerKeys, err = resolveIssuerKeys(env, natsIssuerKeys, natsIssuerSeeds); err != nil {
+		return fs.failf(ExitUsage, "%v", err)
+	}
+	issuer, setupStatus, err := vr.ring.setup(&ko, &ro)
 	if err != nil {
-		reportNotes(true)
-		warnf(env, "%v", err)
-		return ExitKey
+		vr.reportNotes(true)
+		return fs.failf(exitCode(err, ExitKey), "%v", err)
 	}
-	reportNotes(len(ring.static)+len(ring.remotes) == 0 && !ro.issuerFromToken)
+	vr.reportNotes(len(vr.ring.static)+len(vr.ring.remotes) == 0 && !ro.issuerFromToken)
 	if issuer != "" && co.iss == "" {
 		co.iss = issuer
 	}
 
-	sources := in.gather(env, pos)
-	code, shown := ExitOK, 0
-	for _, src := range sources {
-		if src.err != nil {
-			warnf(env, "%s: %v", src.label, src.err)
-			code = firstFailure(code, ExitParse)
-			continue
-		}
-		t, err := jws.Parse(src.token)
-		if err != nil {
-			warnf(env, "%s: %v", src.label, err)
-			code = firstFailure(code, ExitParse)
-			continue
-		}
-		v := &view{clock: describe.Clock{Now: env.Now(), Loc: d.loc, Leeway: co.leeway}}
+	return eachToken(fs, env, &in, pos, func(t *jws.Token, label string, sep bool) (int, bool) {
+		v := &view{label: label, clock: describe.Clock{Now: env.Now(), Loc: d.loc, Leeway: co.leeway}}
 		v.header.Verifying, v.header.IgnoreUnknownCrit = true, po.ignoreUnknownCrit
-		if len(sources) > 1 {
-			v.label = src.label
-		}
 		v.status = append(v.status, setupStatus...)
-		var (
-			rc      int
-			keys    []*jwk.Key
-			sets    []*remoteSet
-			kstatus []string
-			kerr    error
-			extra   []claims.Failure
-		)
-		isNATS := !t.JWE && nats.Detect(t.PayloadBytes)
-		// natsPath: the key comes from the NATS issuer rules, not from
-		// --key or a key set.  Only then do NATS v1 signing rules apply.
-		natsPath := isNATS && (len(issuerKeys) > 0 || noSources)
-		if isNATS {
-			extra = nats.Check(t)
-		}
-		if natsPath && nats.V1(t) {
-			t.SigningInput = nats.V1SigningInput(t)
-			v.status = append(v.status, nats.V1Warning)
-			if co.typ != "" {
-				extra = append(extra, claims.Failure{Pointer: "/header/typ", Msg: "--typ cannot be checked: a NATS v1 header is not signed"})
-			}
-		}
-		// selfAnchored: the token chose its own verification key.
-		selfAnchored := (natsPath && len(issuerKeys) == 0) || ro.issuerFromToken
-		switch {
-		case natsPath:
-			keys, kstatus, kerr = nats.IssuerKeys(t, issuerKeys)
-		case noSources && t.Header.Alg != "none":
-			kerr = errNoKeys
-		default:
-			keys, sets, kstatus, kerr = ring.keys(t, ro.issuerFromToken)
-		}
-		v.status = append(v.status, kstatus...)
-		reportNotes(false)
-		if kerr != nil {
-			v.status = append(v.status, fmt.Sprintf("signature FAILED (key): %v", kerr))
-			rc = ExitKey
-			if errors.Is(kerr, errNoKeys) {
-				rc = ExitUsage
-			}
-		} else {
-			mark := len(v.status)
-			rc = verifyOne(t, keys, pol, &po, &co, env.Now(), v, in.verbose, extra)
-			if rc == ExitSignature && isNATS && pol.Options.MLDSAContext == "" && strings.HasPrefix(t.Header.Alg, "ML-DSA-") && !po.diagnose {
-				v.status = append(v.status, fmt.Sprintf("hint: nats-io/jwt v2.9.0 signs ML-DSA JWTs with context %q, not RFC 9964's empty context; --diagnose checks, --nats-mldsa-context accepts", natsMLDSAContext))
-			}
-			// Key rotation: an unknown kid with cached keys earns one refetch.
-			if rc == ExitKey && t.Header.KID != "" {
-				did, rerr := ring.refresh(sets)
-				if rerr != nil {
-					v.status = append(v.status, fmt.Sprintf("refetch after unknown kid failed: %v", rerr))
-				} else if did {
-					v.status = v.status[:mark]
-					v.status = append(v.status, fmt.Sprintf("kid %q not in cached keys: refetched", t.Header.KID))
-					keys, _, _, _ = ring.keys(t, ro.issuerFromToken)
-					rc = verifyOne(t, keys, pol, &po, &co, env.Now(), v, in.verbose, extra)
-				}
-			}
-		}
-		if rc == ExitOK && selfAnchored && co.iss == "" {
-			rc = ExitUntrusted
-			v.status = append(v.status, "UNTRUSTED ISSUER: the token named its own verification key, so this shows only that its iss signed it (exit 8); pin the issuer with --iss, or for NATS with --issuer-nkey or --issuer-nkey-seed, for exit 0")
-		}
-		code = firstFailure(code, rc)
+		rc := vr.check(t, v)
 		if quiet {
 			if rc != ExitOK {
 				lines := slices.Clone(v.status)
@@ -290,35 +191,109 @@ func runVerify(env *Env, args []string) int {
 						lines = append(lines, ptr+": "+c)
 					}
 				}
-				for _, l := range lines {
-					if v.label != "" {
-						warnf(env, "%s: %s", v.label, l)
-					} else {
-						warnf(env, "%s", l)
-					}
-				}
+				v.warn(env, lines)
 			}
-			continue
+			return rc, false
 		}
-		if shown > 0 {
-			fmt.Fprintln(env.Stdout)
+		if label != "" {
+			v.leading = []string{label}
 		}
-		if v.label != "" {
-			v.leading = []string{v.label}
-		}
-		if err := d.show(env, t, v); err != nil {
-			warnf(env, "%s: %v", src.label, err)
-			code = firstFailure(code, ExitParse)
-			continue
-		}
-		shown++
-	}
-	return code
+		return d.showOne(env, t, v, sep, rc)
+	})
 }
 
-// verifyOne verifies t, records the outcome in v, and returns the exit code.
-func verifyOne(t *jws.Token, keys []*jwk.Key, pol jws.Policy, po *policyOpts, co *claimOpts, now time.Time, v *view, verbose bool, extra []claims.Failure) int {
-	res, err := jws.Verify(t, keys, pol)
+// verifier verifies tokens for one verify command.
+type verifier struct {
+	env        *Env
+	ring       *keyring
+	pol        jws.Policy
+	co         *claimOpts
+	issuerKeys []nats.IssuerKey
+	diagnose   bool
+	verbose    bool
+	fromToken  bool // --issuer-from-token
+	noSources  bool // no --key, --secret-*, --jwks or --issuer
+}
+
+// reportNotes writes the key ring's notes to stderr: always, or only with
+// --verbose.
+func (vr *verifier) reportNotes(always bool) {
+	if always || vr.verbose {
+		for _, n := range vr.ring.notes {
+			warnf(vr.env, "%s", n)
+		}
+	}
+	vr.ring.notes = nil
+}
+
+// check verifies t: it chooses the keys, verifies the signature and the
+// claims, records the outcome in v and returns the exit code.
+func (vr *verifier) check(t *jws.Token, v *view) int {
+	var (
+		rc      int
+		keys    []*jwk.Key
+		sets    []*remoteSet
+		kstatus []string
+		kerr    error
+		extra   []claims.Failure
+	)
+	isNATS := !t.JWE && nats.Detect(t.PayloadBytes)
+	// natsPath: the key comes from the NATS issuer rules, not from --key or
+	// a key set.  Only then do NATS v1 signing rules apply.
+	natsPath := isNATS && (len(vr.issuerKeys) > 0 || vr.noSources)
+	if isNATS {
+		extra = nats.Check(t)
+	}
+	if natsPath && nats.V1(t) {
+		t.SigningInput = nats.V1SigningInput(t)
+		v.status = append(v.status, nats.V1Warning)
+		if vr.co.typ != "" {
+			extra = append(extra, claims.Failure{Pointer: "/header/typ", Msg: "--typ cannot be checked: a NATS v1 header is not signed"})
+		}
+	}
+	// selfAnchored: the token chose its own verification key.
+	selfAnchored := (natsPath && len(vr.issuerKeys) == 0) || vr.fromToken
+	switch {
+	case natsPath:
+		keys, kstatus, kerr = nats.IssuerKeys(t, vr.issuerKeys)
+	case vr.noSources && t.Header.Alg != "none":
+		kerr = errNoKeys
+	default:
+		keys, sets, kstatus, kerr = vr.ring.keys(t, vr.fromToken)
+	}
+	v.status = append(v.status, kstatus...)
+	vr.reportNotes(false)
+	if kerr != nil {
+		v.status = append(v.status, fmt.Sprintf("signature FAILED (key): %v", kerr))
+		return exitCode(kerr, ExitKey)
+	}
+	mark := len(v.status)
+	rc = vr.verifyOne(t, keys, v, extra)
+	if rc == ExitSignature && isNATS && vr.pol.Options.MLDSAContext == "" && strings.HasPrefix(t.Header.Alg, "ML-DSA-") && !vr.diagnose {
+		v.status = append(v.status, fmt.Sprintf("hint: nats-io/jwt v2.9.0 signs ML-DSA JWTs with context %q, not RFC 9964's empty context; --diagnose checks, --nats-mldsa-context accepts", nats.MLDSAContext))
+	}
+	// Key rotation: an unknown kid with cached keys earns one refetch.
+	if rc == ExitKey && t.Header.KID != "" {
+		did, rerr := vr.ring.refresh(sets)
+		if rerr != nil {
+			v.status = append(v.status, fmt.Sprintf("refetch after unknown kid failed: %v", rerr))
+		} else if did {
+			v.status = append(v.status[:mark], fmt.Sprintf("kid %q not in cached keys: refetched", t.Header.KID))
+			keys, _, _, _ = vr.ring.keys(t, vr.fromToken)
+			rc = vr.verifyOne(t, keys, v, extra)
+		}
+	}
+	if rc == ExitOK && selfAnchored && vr.co.iss == "" {
+		rc = ExitUntrusted
+		v.status = append(v.status, "UNTRUSTED ISSUER: the token named its own verification key, so this shows only that its iss signed it (exit 8); pin the issuer with --iss, or for NATS with --issuer-nkey or --issuer-nkey-seed, for exit 0")
+	}
+	return rc
+}
+
+// verifyOne verifies t with keys, records the outcome in v, and returns
+// the exit code.
+func (vr *verifier) verifyOne(t *jws.Token, keys []*jwk.Key, v *view, extra []claims.Failure) int {
+	res, err := jws.Verify(t, keys, vr.pol)
 	if err != nil {
 		kind := jws.KindOf(err)
 		lines := strings.Split(err.Error(), "\n")
@@ -326,8 +301,8 @@ func verifyOne(t *jws.Token, keys []*jwk.Key, pol jws.Policy, po *policyOpts, co
 		for _, l := range lines[1:] {
 			v.status = append(v.status, "  "+strings.TrimSpace(l))
 		}
-		if po.diagnose {
-			v.status = append(v.status, diagnose(t, keys, pol, kind)...)
+		if vr.diagnose {
+			v.status = append(v.status, diagnose(t, keys, vr.pol, kind)...)
 		}
 		return exitFor(kind)
 	}
@@ -343,18 +318,18 @@ func verifyOne(t *jws.Token, keys []*jwk.Key, pol jws.Policy, po *policyOpts, co
 	}
 	v.status = append(v.status, res.Warnings...)
 	v.headerStatus = res.HeaderWarnings
-	if verbose {
+	if vr.verbose {
 		for _, r := range res.Rejected {
 			v.status = append(v.status, "not used: "+r)
 		}
 	}
 
-	fails := append(claims.Validate(t.Header.Typ, t.PayloadBytes, co.expect(now)), extra...)
+	fails := append(claims.Validate(t.Header.Typ, t.PayloadBytes, vr.co.expect(vr.env.Now())), extra...)
 	if len(fails) == 0 {
 		msg := "claims OK"
 		if !claims.IsClaimsSet(t.PayloadBytes) {
 			msg = "WARNING: NO CLAIMS CHECKED: the payload is not a JSON object, so this is a JWS but not a JWT"
-		} else if co.ignoreExp {
+		} else if vr.co.ignoreExp {
 			msg += " (exp not checked: --ignore-exp)"
 		}
 		v.status = append(v.status, msg)
@@ -364,10 +339,9 @@ func verifyOne(t *jws.Token, keys []*jwk.Key, pol jws.Policy, po *policyOpts, co
 	v.extra = map[string][]string{}
 	for _, f := range fails {
 		switch f.Pointer {
-		case "/payload/exp", "/payload/nbf", "/payload/iat":
+		case "/payload/exp", "/payload/nbf", "/payload/iat",
 			// The time comment on the member already says EXPIRED etc.
-			v.status = append(v.status, "INVALID: "+f.String())
-		case "/header", "/payload":
+			"/header", "/payload":
 			v.status = append(v.status, "INVALID: "+f.String())
 		default:
 			v.extra[f.Pointer] = append(v.extra[f.Pointer], "INVALID: "+f.Msg)
@@ -403,7 +377,7 @@ func diagnose(t *jws.Token, keys []*jwk.Key, pol jws.Policy, kind jws.ErrKind) [
 	}
 	retry := kind == jws.KindSignature || kind == jws.KindPolicy
 	if retry && a != nil && a.Family == alg.FamMLDSA {
-		alt := natsMLDSAContext
+		alt := nats.MLDSAContext
 		if pol.Options.MLDSAContext != "" {
 			alt = ""
 		}

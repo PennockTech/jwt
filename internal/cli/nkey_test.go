@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"encoding/json/v2"
+	"slices"
 	"strings"
 	"testing"
 
@@ -124,8 +126,8 @@ func TestNKeyRefusals(t *testing.T) {
 		{[]string{"nkey", "public", pqID}, ExitKey, "is a hash ID"},
 		{[]string{"nkey", "public", "--id", pqID}, ExitOK, ""},
 		{[]string{"nkey", "inspect", pqID}, ExitOK, ""},
-		{[]string{"nkey", "public", "priv.txt"}, ExitUsage, "encoded private key"},
-		{[]string{"nkey", "public", "empty.txt"}, ExitUsage, "no nkeys in empty.txt"},
+		{[]string{"nkey", "public", "priv.txt"}, ExitKey, "encoded private key"},
+		{[]string{"nkey", "public", "empty.txt"}, ExitKey, "no nkeys in empty.txt"},
 		{[]string{"nkey", "export", "curve.nk"}, ExitUnsupported, "curve (encryption) key"},
 		{[]string{"nkey", "import", "--role", "account", "rsa.pub"}, ExitUnsupported, "has no nkey form"},
 		{[]string{"nkey", "import", "rsa.pub"}, ExitUsage, "--role is required"},
@@ -135,6 +137,8 @@ func TestNKeyRefusals(t *testing.T) {
 		{[]string{"nkey", "gen", "wizard"}, ExitUsage, "unknown role"},
 		{[]string{"nkey", "gen", "account", "--out", "exists"}, ExitIOErr, "exist"},
 		{[]string{"nkey"}, ExitUsage, "Usage: jwt nkey"},
+		{[]string{"nkey", "frob"}, ExitUsage, "unknown sub-command \"frob\""},
+		{[]string{"nkey", string(seed)}, ExitUsage, "unknown sub-command (value not shown)"},
 		{[]string{"nkey", "--help"}, ExitOK, ""},
 	}
 	for _, c := range cases {
@@ -145,5 +149,36 @@ func TestNKeyRefusals(t *testing.T) {
 		if strings.Contains(r.stdout+r.stderr, string(seed)) || strings.Contains(r.stdout+r.stderr, string(priv)) {
 			t.Errorf("%q: private material echoed", c.args)
 		}
+	}
+}
+
+// Several keys are written as one JWK Set, by nkey export as by jwk public.
+func TestExportSeveralKeys(t *testing.T) {
+	files := map[string][]byte{}
+	for _, name := range []string{"a.nk", "b.nk"} {
+		if r := runMem(t, files, "", "nkey", "gen", "account", "--out", name); r.code != ExitOK {
+			t.Fatalf("gen: %d %q", r.code, r.stderr)
+		}
+	}
+	both := string(files["a.nk"]) + string(files["b.nk"])
+	for _, args := range [][]string{
+		{"nkey", "export"},
+		{"nkey", "export", "--private"},
+	} {
+		r := runMem(t, files, both, args...)
+		var set struct {
+			Keys []map[string]any `json:"keys"`
+		}
+		if r.code != ExitOK || json.Unmarshal([]byte(r.stdout), &set) != nil || len(set.Keys) != 2 {
+			t.Errorf("%q: %d %q %q", args, r.code, r.stdout, r.stderr)
+			continue
+		}
+		if _, ok := set.Keys[0]["d"]; ok != slices.Contains(args, "--private") {
+			t.Errorf("%q: private member d present: %v", args, ok)
+		}
+	}
+	r := runMem(t, files, both, "nkey", "export", "--format", "der")
+	if r.code != ExitUsage || !strings.Contains(r.stderr, "option --format: want jwk or pem") {
+		t.Errorf("--format der: %d %q", r.code, r.stderr)
 	}
 }

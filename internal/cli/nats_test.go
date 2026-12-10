@@ -13,6 +13,7 @@ import (
 
 	"go.pennock.tech/jwt/internal/b64"
 	"go.pennock.tech/jwt/jose/jws"
+	"go.pennock.tech/jwt/nats"
 )
 
 type natsVectors struct {
@@ -41,8 +42,8 @@ func loadNATSVectors(t *testing.T) *natsVectors {
 	if err := json.Unmarshal(data, &v, json.RejectUnknownMembers(false)); err != nil {
 		t.Fatal(err)
 	}
-	if v.MLDSAContext != natsMLDSAContext {
-		t.Fatalf("vectors use context %q, code has %q", v.MLDSAContext, natsMLDSAContext)
+	if v.MLDSAContext != nats.MLDSAContext {
+		t.Fatalf("vectors use context %q, code has %q", v.MLDSAContext, nats.MLDSAContext)
 	}
 	return &v
 }

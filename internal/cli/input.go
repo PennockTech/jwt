@@ -20,6 +20,53 @@ type inputOpts struct {
 	verbose            bool
 }
 
+func (o *inputOpts) register(fs *optSet) {
+	fs.BoolVar(&o.files, "files", false, "arguments are files containing tokens")
+	fs.BoolVar(&o.urls, "urls", false, "arguments are URLs to fetch tokens from")
+	fs.BoolVar(&o.creds, "creds", false, "arguments are NATS-style creds files; use their JWT block")
+	fs.StringVar(&o.envVar, "env", "", "read a token from the environment variable `VAR`")
+	fs.BoolVar(&o.insecureHTTP, "insecure-http", false, "allow http:// URLs")
+	fs.BoolVar(&o.verbose, "verbose", false, "report fetches and other actions on stderr")
+	fs.alias('f', "files")
+	fs.alias('u', "urls")
+	fs.alias('v', "verbose")
+}
+
+// eachToken gathers the tokens that pos names and calls do for each one
+// that parses, with its label (empty when there is only one token) and
+// whether a blank line must separate it from a token already shown.  do
+// returns the token's exit code and whether it showed the token.  The
+// result is the first failure's exit code.
+func eachToken(fs *optSet, env *Env, in *inputOpts, pos []string, do func(t *jws.Token, label string, sep bool) (int, bool)) int {
+	sources := in.gather(env, pos)
+	code, shown, failed := ExitOK, 0, 0
+	for _, src := range sources {
+		rc, ok := ExitParse, false
+		if src.err != nil {
+			fs.warnf("%s: %v", src.label, src.err)
+		} else if t, err := jws.Parse(src.token); err != nil {
+			fs.warnf("%s: %v", src.label, err)
+		} else {
+			label := ""
+			if len(sources) > 1 {
+				label = src.label
+			}
+			rc, ok = do(t, label, shown > 0)
+		}
+		if ok {
+			shown++
+		}
+		if rc != ExitOK {
+			failed++
+		}
+		code = firstFailure(code, rc)
+	}
+	if len(sources) > 1 && failed > 0 {
+		fs.warnf("of %d tokens, %d failed", len(sources), failed)
+	}
+	return code
+}
+
 // tokenSource is one token to process, with a label for messages.
 type tokenSource struct {
 	label string

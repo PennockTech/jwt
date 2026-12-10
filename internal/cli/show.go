@@ -89,6 +89,30 @@ type view struct {
 	extra map[string][]string
 }
 
+// warn writes lines to stderr, each prefixed with the token's label, if
+// it has one.
+func (v *view) warn(env *Env, lines []string) {
+	for _, l := range lines {
+		if v.label != "" {
+			l = v.label + ": " + l
+		}
+		warnf(env, "%s", l)
+	}
+}
+
+// showOne shows t, after a blank line if sep, for a token whose exit code
+// so far is rc.  It returns the exit code and whether t was shown.
+func (d *displayOpts) showOne(env *Env, t *jws.Token, v *view, sep bool, rc int) (int, bool) {
+	if sep {
+		fmt.Fprintln(env.Stdout)
+	}
+	if err := d.show(env, t, v); err != nil {
+		v.warn(env, []string{err.Error()})
+		return firstFailure(rc, ExitParse), false
+	}
+	return rc, true
+}
+
 // withExtra adds v.extra's comments for the document under prefix.
 func (v *view) withExtra(a jsonc.Annotator, prefix string) jsonc.Annotator {
 	if len(v.extra) == 0 {
@@ -137,13 +161,7 @@ func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 		}
 	}
 	if d.raw || !d.comments {
-		for _, l := range v.status {
-			if v.label != "" {
-				warnf(env, "%s: %s", v.label, l)
-			} else {
-				warnf(env, "%s", l)
-			}
-		}
+		v.warn(env, v.status)
 	}
 	if d.raw {
 		// Exact bytes, except that a terminal is not sent control
@@ -291,13 +309,7 @@ func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 				lines = append(lines, n.Path.Pointer()+": "+n.Text)
 			}
 		}
-		for _, l := range lines {
-			if v.label != "" {
-				warnf(env, "%s: %s", v.label, l)
-			} else {
-				warnf(env, "%s", l)
-			}
-		}
+		v.warn(env, lines)
 	}
 	return nil
 }
