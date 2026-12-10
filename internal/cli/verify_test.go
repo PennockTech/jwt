@@ -42,7 +42,7 @@ func mldsaToken(t *testing.T, ctx, payload string) string {
 	}
 	a, _ := alg.Lookup("ML-DSA-44")
 	in := b64.EncodeURL([]byte(`{"alg":"ML-DSA-44","kid":"`+k.KID+`"}`)) + "." + b64.EncodeURL([]byte(payload))
-	sig, err := a.Sign(rand.Reader, k.Key, []byte(in), &alg.Options{MLDSAContext: ctx})
+	sig, err := a.Sign(rand.Reader, k.Key, []byte(in), &alg.Options{SigningContext: ctx})
 	if err != nil {
 		t.Fatal(err)
 	}

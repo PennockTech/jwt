@@ -186,7 +186,7 @@ def main():
             expect='valid', source='RFC 9964 Appendix A.1', url=url + '#appendix-A.1', license='IETF-TLP-4.e-BSD',
             reproducible=True, sign_key=f'rfc9964/{stem}.priv.jwk', thumbprint=o['jwk']['kid'])
         vec(f'rfc9964-a1-{alg.lower()}-nats-ctx', token=f'rfc9964/{stem}.jws', key=f'rfc9964/{stem}.pub.jwk', alg=alg,
-            expect='bad-signature', options={'mldsa_context': 'NATS jwt v2'}, source='RFC 9964 Appendix A.1',
+            expect='bad-signature', options={'signing_context': 'NATS jwt v2'}, source='RFC 9964 Appendix A.1',
             url=url + '#appendix-A.1', license='IETF-TLP-4.e-BSD', note='non-empty ML-DSA context must not verify')
 
     write(f'{out}/rfc-manifest.json', {'generated_by': 'gen/extract_rfc.py', 'vectors': manifest})

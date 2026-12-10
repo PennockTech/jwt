@@ -5,7 +5,8 @@ import (
 	"io"
 )
 
-// ML-DSA per RFC 9964: pure ML-DSA (FIPS 204 Algorithm 2), empty context.
+// ML-DSA per RFC 9964: pure ML-DSA (FIPS 204 Algorithm 2), empty context
+// (Options.SigningContext overrides, for diagnosis only).
 
 var mldsaParams = map[string]mldsa.Parameters{
 	"ML-DSA-44": mldsa.MLDSA44(),
@@ -28,14 +29,14 @@ func init() {
 			return mismatch(a, key, "an "+a.Name+" key")
 		},
 		verify: func(_ *Algorithm, key any, input, sig []byte, o *Options) error {
-			if mldsa.Verify(key.(*mldsa.PublicKey), input, sig, &mldsa.Options{Context: o.MLDSAContext}) != nil {
+			if mldsa.Verify(key.(*mldsa.PublicKey), input, sig, &mldsa.Options{Context: o.SigningContext}) != nil {
 				return ErrSignature
 			}
 			return nil
 		},
 		sign: func(_ *Algorithm, _ io.Reader, key any, input []byte, o *Options) ([]byte, error) {
 			k := key.(*mldsa.PrivateKey)
-			opts := &mldsa.Options{Context: o.MLDSAContext}
+			opts := &mldsa.Options{Context: o.SigningContext}
 			if o.Deterministic {
 				return k.SignDeterministic(input, opts)
 			}

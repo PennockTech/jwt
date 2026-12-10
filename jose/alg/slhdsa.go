@@ -8,7 +8,8 @@ import (
 )
 
 // SLH-DSA per draft-ietf-cose-sphincs-plus-11: pure SLH-DSA (FIPS 205), empty
-// context, AKP keys whose "priv" is the full 4n-byte private key (not a seed).
+// context (Options.SigningContext overrides, for diagnosis only), AKP keys
+// whose "priv" is the full 4n-byte private key (not a seed).
 // Only the two parameter sets the draft registers are accepted.
 
 // SLHDSADraft is the document the SLH-DSA names come from.  When it becomes
@@ -34,21 +35,22 @@ func init() {
 			}
 			return mismatch(a, key, "an "+a.Name+" key")
 		},
-		verify: func(_ *Algorithm, key any, input, sig []byte, _ *Options) error {
-			if !slhdsa.Verify(key.(*slhdsa.PublicKey), slhdsa.NewMessage(input), sig, nil) {
+		verify: func(_ *Algorithm, key any, input, sig []byte, o *Options) error {
+			if !slhdsa.Verify(key.(*slhdsa.PublicKey), slhdsa.NewMessage(input), sig, []byte(o.SigningContext)) {
 				return ErrSignature
 			}
 			return nil
 		},
 		sign: func(_ *Algorithm, rnd io.Reader, key any, input []byte, o *Options) ([]byte, error) {
 			k := key.(*slhdsa.PrivateKey)
+			ctx := []byte(o.SigningContext)
 			if o.Deterministic {
-				return slhdsa.SignDeterministic(k, slhdsa.NewMessage(input), nil)
+				return slhdsa.SignDeterministic(k, slhdsa.NewMessage(input), ctx)
 			}
 			if rnd == nil {
 				rnd = rand.Reader
 			}
-			return slhdsa.SignRandomized(k, rnd, slhdsa.NewMessage(input), nil)
+			return slhdsa.SignRandomized(k, rnd, slhdsa.NewMessage(input), ctx)
 		},
 	}
 	for _, n := range []string{"SLH-DSA-SHA2-128s", "SLH-DSA-SHAKE-128s"} {

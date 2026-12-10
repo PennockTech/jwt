@@ -74,7 +74,7 @@ func TestRFCVectors(t *testing.T) {
 			if v.Key != "" {
 				keys = loadKeys(t, v.Key)
 			}
-			pol := jws.Policy{Options: alg.Options{MLDSAContext: v.Options["mldsa_context"]}}
+			pol := jws.Policy{Options: alg.Options{SigningContext: v.Options["signing_context"]}}
 			_, err = jws.Verify(tok, keys, pol)
 			want, ok := expectKind[v.Expect]
 			if !ok {

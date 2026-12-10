@@ -22,7 +22,7 @@ came from and what the expected outcome is.
 
 * `token`, `key`: corpus-relative paths;
 * `expect`: `valid`, `bad-signature`, `policy`, `jwe`, `key` or `parse`;
-* `options`: verification options (eg a non-empty `mldsa_context`, which must fail);
+* `options`: verification options (eg a non-empty `signing_context`, which must fail);
 * `reproducible` / `sign_key`: deterministic algorithms, where re-signing must
   reproduce the published signature byte-for-byte;
 * `thumbprint`: the RFC 7638 thumbprint the key must produce.

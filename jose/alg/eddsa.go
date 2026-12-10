@@ -10,7 +10,9 @@ import (
 // EdDSA per RFC 8037 (polymorphic "EdDSA", curve from the key) and RFC 9864
 // (fully-specified "Ed25519" / "Ed448"; RFC 9864 deprecates "EdDSA").
 // NATS uses "ed25519-nkey" (and legacy "ed25519") for plain Ed25519.
-// No context or pre-hash variants are used by any of these.
+// None of these uses a context or pre-hashing.  Options.SigningContext,
+// which no JOSE specification allows, selects Ed25519ctx or Ed448 with that
+// context; there is never pre-hashing.
 
 func init() {
 	families[FamEdDSA] = family{
@@ -31,25 +33,26 @@ func init() {
 			}
 			return mismatch(a, key, "an "+want+" key")
 		},
-		verify: func(_ *Algorithm, key any, input, sig []byte, _ *Options) error {
+		verify: func(_ *Algorithm, key any, input, sig []byte, o *Options) error {
 			ok := false
 			switch k := key.(type) {
 			case ed25519.PublicKey:
-				ok = len(sig) == ed25519.SignatureSize && ed25519.Verify(k, input, sig)
+				ok = len(sig) == ed25519.SignatureSize &&
+					ed25519.VerifyWithOptions(k, input, sig, &ed25519.Options{Context: o.SigningContext}) == nil
 			case ed448.PublicKey:
-				ok = len(sig) == ed448.SignatureSize && ed448.Verify(k, input, sig, "")
+				ok = len(sig) == ed448.SignatureSize && ed448.Verify(k, input, sig, o.SigningContext)
 			}
 			if !ok {
 				return ErrSignature
 			}
 			return nil
 		},
-		sign: func(_ *Algorithm, _ io.Reader, key any, input []byte, _ *Options) ([]byte, error) {
+		sign: func(_ *Algorithm, _ io.Reader, key any, input []byte, o *Options) ([]byte, error) {
 			switch k := key.(type) {
 			case ed25519.PrivateKey:
-				return ed25519.Sign(k, input), nil
+				return k.Sign(nil, input, &ed25519.Options{Context: o.SigningContext})
 			case ed448.PrivateKey:
-				return ed448.Sign(k, input, ""), nil
+				return ed448.Sign(k, input, o.SigningContext), nil
 			}
 			return nil, ErrKeyMismatch
 		},

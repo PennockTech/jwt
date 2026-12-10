@@ -87,10 +87,14 @@ func (a *Algorithm) StatusNote() string {
 
 // Options carries per-operation choices that are not part of the algorithm.
 type Options struct {
-	// MLDSAContext is the FIPS 204 ctx string.  RFC 9964 requires it to be
-	// empty, and the CLI never sets it; a non-empty value exists only for
-	// tests that show such signatures are rejected.
-	MLDSAContext string
+	// SigningContext is the context string of the algorithms that take one:
+	// ML-DSA (FIPS 204), SLH-DSA (FIPS 205), Ed448 and Ed25519 (RFC 8032;
+	// for Ed25519 a non-empty context means Ed25519ctx).  It is at most 255
+	// bytes.  Every JOSE specification of these requires it to be empty, and
+	// the CLI never sets it; a non-empty value is for picking apart producers
+	// that get this wrong.  The other families have no context and refuse a
+	// non-empty one.
+	SigningContext string
 	// Deterministic selects deterministic signing where the algorithm offers
 	// both modes (ML-DSA, SLH-DSA).  ECDSA is always randomized; Ed25519/Ed448
 	// are always deterministic.
@@ -103,6 +107,25 @@ var (
 	ErrKeyMismatch  = errors.New("key not usable with algorithm")
 	ErrNotSupported = errors.New("algorithm not supported for this operation")
 )
+
+// maxContext is the longest context FIPS 204, FIPS 205 and RFC 8032 allow.
+const maxContext = 255
+
+// checkContext refuses a signing context that a cannot use.
+func (a *Algorithm) checkContext(o *Options) error {
+	if o.SigningContext == "" {
+		return nil
+	}
+	switch a.Family {
+	case FamMLDSA, FamSLHDSA, FamEdDSA:
+	default:
+		return fmt.Errorf("%w: %s has no signing context", ErrNotSupported, a.Name)
+	}
+	if len(o.SigningContext) > maxContext {
+		return fmt.Errorf("%w: signing context is %d bytes, longer than %d", ErrNotSupported, len(o.SigningContext), maxContext)
+	}
+	return nil
+}
 
 var registry []*Algorithm
 
@@ -169,6 +192,9 @@ func (a *Algorithm) Verify(pub any, input, sig []byte, o *Options) error {
 	if err := a.KeyCompatible(pub); err != nil {
 		return err
 	}
+	if err := a.checkContext(o); err != nil {
+		return err
+	}
 	return families[a.Family].verify(a, PublicOf(pub), input, sig, o)
 }
 
@@ -182,6 +208,9 @@ func (a *Algorithm) Sign(rand io.Reader, priv any, input []byte, o *Options) ([]
 		return nil, fmt.Errorf("%w: %q is accepted for verification only", ErrNotSupported, a.Name)
 	}
 	if err := a.KeyCompatible(priv); err != nil {
+		return nil, err
+	}
+	if err := a.checkContext(o); err != nil {
 		return nil, err
 	}
 	return families[a.Family].sign(a, rand, priv, input, o)
