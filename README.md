@@ -59,7 +59,15 @@ GOEXPERIMENT=runtimesecret go install go.pennock.tech/jwt/cmd/jwt@latest
 From a checkout, `make release` builds that way.
 
 Each GitHub release has binaries built that way for Linux, macOS and
-Windows on amd64 and arm64, with a `SHA256SUMS` file.
+Windows on amd64 and arm64, with a `SHA256SUMS` file and signed SLSA build
+provenance. To check that an archive was built by this repository's release
+workflow:
+
+```bash
+gh attestation verify jwt_1.2.0_linux_amd64.tar.gz --repo PennockTech/jwt
+```
+
+Offline, add `--bundle jwt_1.2.0.sigstore.json` (from the same release).
 
 ## Quick start
 
@@ -491,9 +499,18 @@ that is on `main`. The release workflow (`.github/workflows/release.yaml`):
 1. checks the tag's form and that its commit is on `main`;
 2. runs the tests with `GOEXPERIMENT=runtimesecret`;
 3. builds the archives, checking that the binary reports the tag as its
-   version and that memory erasure is on;
-4. creates a **draft** release with the archives, `SHA256SUMS` and generated
-   notes.
+   version, from a clean tree, and that memory erasure is on;
+4. signs SLSA build provenance for the archives (`actions/attest`);
+5. creates a **draft** release with the archives, `SHA256SUMS`, the
+   provenance bundle and generated notes.
+
+Each of three jobs holds only the credentials it needs. The tests and the
+build, which run the repository's code and its dependencies, have read-only
+access. The provenance job can mint an OIDC token and store attestations,
+and the release job can write releases; neither runs the repository's code.
+They pass the archives on as workflow artifacts, checked against
+`SHA256SUMS` at each step. Artifact attestations need the repository to be
+public (or on GitHub Enterprise Cloud).
 
 Review the draft, then publish it. The repository should have immutable
 releases enabled (Settings → General → Releases): once a release is

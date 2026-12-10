@@ -38,3 +38,4 @@ go.work.sum
 
 # Release archives built by the release workflow
 /dist/
+/release/
