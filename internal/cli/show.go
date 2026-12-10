@@ -217,6 +217,7 @@ func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 	for _, p := range t.Problems {
 		leading = append(leading, "WARNING: "+p.String())
 	}
+	leading = append(leading, sizeNotes(t)...)
 	payloadTimes := append(describe.Patterns{}, describe.DefaultPayloadTimes...)
 	payloadTimes = append(payloadTimes, d.timeFields...)
 	isNATS := d.natsTimes || (!t.JWE && nats.Detect(t.PayloadBytes))

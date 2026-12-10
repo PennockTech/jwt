@@ -11,6 +11,7 @@
 }
 
 // ../../testdata/corpus/rfc9964/ML-DSA-87.jws: signature NOT verified (decode only)
+// WARNING: SIZE: the token is 6342 bytes (header 95, payload 75, signature 6170): too big for one browser cookie (4096 bytes, name and attributes included); browsers drop a larger cookie silently, so split it into chunks or keep the session server-side
 // JOSE header
 {
   "alg": "ML-DSA-87",  // ML-DSA, RFC 9964
