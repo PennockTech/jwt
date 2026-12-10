@@ -8,6 +8,7 @@
 package keysrc
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -105,57 +106,79 @@ type cacheMeta struct {
 	LastModified string    `json:"last_modified,omitempty"`
 	Fetched      time.Time `json:"fetched"`
 	Expires      time.Time `json:"expires"`
+	// HTTPS is true when every hop to the stored body was https.  Entries
+	// without it are never used: a body fetched under AllowHTTP must not
+	// satisfy a later https-only lookup.
+	HTTPS bool `json:"https"`
 }
 
-func (f *Fetcher) cachePaths(u string) (body, meta string) {
+// MaxFresh caps how long a cached response is used without revalidation,
+// whatever the server's Cache-Control says.
+const MaxFresh = 24 * time.Hour
+
+// cachePath names the single file holding one entry: a line of JSON
+// metadata, then the body.
+func (f *Fetcher) cachePath(u string) string {
 	h := sha256.Sum256([]byte(u))
-	base := filepath.Join(f.CacheDir, hex.EncodeToString(h[:16]))
-	return base + ".body", base + ".json"
+	return filepath.Join(f.CacheDir, hex.EncodeToString(h[:16])+".cache")
+}
+
+// cacheDirOK creates the cache directory if needed and checks that it is a
+// real directory that only this user can write (see checkPrivateDir).
+func (f *Fetcher) cacheDirOK() bool {
+	if f.CacheDir == "" {
+		return false
+	}
+	if err := os.MkdirAll(f.CacheDir, 0o700); err != nil {
+		f.logf("cache: %v", err)
+		return false
+	}
+	if err := checkPrivateDir(f.CacheDir); err != nil {
+		f.logf("cache not used: %v", err)
+		return false
+	}
+	return true
 }
 
 func (f *Fetcher) readCache(u string) (*cacheMeta, []byte) {
-	if f.CacheDir == "" {
+	if !f.cacheDirOK() {
 		return nil, nil
 	}
-	bp, mp := f.cachePaths(u)
-	mb, err := os.ReadFile(mp)
+	data, err := os.ReadFile(f.cachePath(u))
 	if err != nil {
 		return nil, nil
 	}
+	head, body, ok := bytes.Cut(data, []byte("\n"))
 	var m cacheMeta
-	if json.Unmarshal(mb, &m) != nil || m.URL != u {
-		return nil, nil
-	}
-	body, err := os.ReadFile(bp)
-	if err != nil {
+	if !ok || json.Unmarshal(head, &m) != nil || m.URL != u || !m.HTTPS {
 		return nil, nil
 	}
 	return &m, body
 }
 
 func (f *Fetcher) writeCache(m *cacheMeta, body []byte) {
-	if f.CacheDir == "" {
+	if !m.HTTPS || !f.cacheDirOK() {
 		return
 	}
-	if err := os.MkdirAll(f.CacheDir, 0o700); err != nil {
+	mb, err := json.Marshal(m)
+	if err != nil {
+		return
+	}
+	tmp, err := os.CreateTemp(f.CacheDir, ".tmp-*")
+	if err != nil {
 		f.logf("cache: %v", err)
 		return
 	}
-	bp, mp := f.cachePaths(m.URL)
-	mb, _ := json.Marshal(m)
-	for _, w := range []struct {
-		path string
-		data []byte
-	}{{bp, body}, {mp, mb}} {
-		tmp := w.path + ".tmp"
-		if err := os.WriteFile(tmp, w.data, 0o600); err != nil {
-			f.logf("cache: %v", err)
-			return
-		}
-		if err := os.Rename(tmp, w.path); err != nil {
-			f.logf("cache: %v", err)
-			return
-		}
+	_, werr := tmp.Write(append(append(mb, '\n'), body...))
+	cerr := tmp.Close()
+	if werr != nil || cerr != nil {
+		_ = os.Remove(tmp.Name())
+		f.logf("cache: writing %s failed", tmp.Name())
+		return
+	}
+	if err := os.Rename(tmp.Name(), f.cachePath(m.URL)); err != nil {
+		_ = os.Remove(tmp.Name())
+		f.logf("cache: %v", err)
 	}
 }
 
@@ -182,12 +205,12 @@ func freshness(h http.Header) (time.Duration, bool) {
 		if age, err := strconv.Atoi(h.Get("Age")); err == nil && age > 0 {
 			maxAge -= time.Duration(age) * time.Second
 		}
-		return max(maxAge, 0), true
+		return min(max(maxAge, 0), MaxFresh), true
 	}
 	if exp := h.Get("Expires"); exp != "" {
 		if t, err := http.ParseTime(exp); err == nil {
 			if d, err := http.ParseTime(h.Get("Date")); err == nil {
-				return max(t.Sub(d), 0), true
+				return min(max(t.Sub(d), 0), MaxFresh), true
 			}
 		}
 		return 0, true
@@ -229,10 +252,22 @@ func (f *Fetcher) Get(ctx context.Context, u string, refresh bool) (*Doc, error)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	fresh, storable := freshness(resp.Header)
+	// The body is cacheable only if it never crossed plain http.
+	allHTTPS := resp.Request != nil
+	for r := resp.Request; r != nil; {
+		if r.URL.Scheme != "https" {
+			allHTTPS = false
+		}
+		if r.Response == nil {
+			break
+		}
+		r = r.Response.Request
+	}
 
 	if resp.StatusCode == http.StatusNotModified && m != nil {
 		f.logf("<%s> not modified", u)
 		m.Expires = now.Add(fresh)
+		m.HTTPS = m.HTTPS && allHTTPS
 		if storable {
 			f.writeCache(m, cached)
 		}
@@ -251,7 +286,7 @@ func (f *Fetcher) Get(ctx context.Context, u string, refresh bool) (*Doc, error)
 	if storable {
 		f.writeCache(&cacheMeta{
 			URL: u, ETag: resp.Header.Get("ETag"), LastModified: resp.Header.Get("Last-Modified"),
-			Fetched: now, Expires: now.Add(fresh),
+			Fetched: now, Expires: now.Add(fresh), HTTPS: allHTTPS,
 		}, body)
 	}
 	return &Doc{URL: u, Body: body, Fetched: now}, nil

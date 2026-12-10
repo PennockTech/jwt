@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -81,7 +83,7 @@ func TestGetCache(t *testing.T) {
 	}))
 	defer srv.Close()
 	clk := &clock{time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)}
-	f := &Fetcher{Client: srv.Client(), CacheDir: t.TempDir(), Now: clk.now}
+	f := &Fetcher{Client: srv.Client(), CacheDir: filepath.Join(t.TempDir(), "cache"), Now: clk.now}
 	ctx := context.Background()
 	u := srv.URL + "/jwks"
 
@@ -109,7 +111,7 @@ func TestGetCache(t *testing.T) {
 
 	// no-store: never cached.
 	cc = "no-store"
-	f2 := &Fetcher{Client: srv.Client(), CacheDir: t.TempDir(), Now: clk.now}
+	f2 := &Fetcher{Client: srv.Client(), CacheDir: filepath.Join(t.TempDir(), "cache"), Now: clk.now}
 	for range 2 {
 		if d, err := f2.Get(ctx, u+"?x", false); err != nil || d.Cached {
 			t.Fatalf("no-store: %+v %v", d, err)
@@ -194,6 +196,58 @@ func TestDiscover(t *testing.T) {
 	} {
 		if _, err := f.Discover(ctx, issuer, false); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v, want %q", issuer, err, want)
+		}
+	}
+}
+
+// TestCacheHTTPSOnly checks that a body that crossed plain http (here, an
+// https URL redirecting to http under AllowHTTP) is never cached, so a
+// later https-only lookup cannot be served it.
+func TestCacheHTTPSOnly(t *testing.T) {
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "max-age=3600")
+		_, _ = w.Write([]byte(`{"keys":[]}`))
+	}))
+	defer plain.Close()
+	tls := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, plain.URL+"/jwks", http.StatusFound)
+	}))
+	defer tls.Close()
+	dir := filepath.Join(t.TempDir(), "cache")
+	clk := &clock{time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)}
+	u := tls.URL + "/jwks"
+
+	insecure := &Fetcher{Client: tls.Client(), CacheDir: dir, Now: clk.now, AllowHTTP: true}
+	if _, err := insecure.Get(context.Background(), u, false); err != nil {
+		t.Fatal(err)
+	}
+	strict := &Fetcher{Client: tls.Client(), CacheDir: dir, Now: clk.now}
+	if d, err := strict.Get(context.Background(), u, false); err == nil || (d != nil && d.Cached) {
+		t.Errorf("https-only fetch was served an http-sourced body: %+v %v", d, err)
+	}
+}
+
+func TestCachePolicy(t *testing.T) {
+	if d, ok := freshness(http.Header{"Cache-Control": {"max-age=31536000"}}); !ok || d != MaxFresh {
+		t.Errorf("max-age not capped: %v", d)
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkPrivateDir(dir); err == nil {
+		t.Error("a 0755 cache directory was accepted")
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkPrivateDir(dir); err != nil {
+		t.Error(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(dir, link); err == nil {
+		if err := checkPrivateDir(link); err == nil {
+			t.Error("a symlinked cache directory was accepted")
 		}
 	}
 }

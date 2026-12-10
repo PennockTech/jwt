@@ -21,6 +21,7 @@ const (
 	ExitKey         = 5  // no usable key; key load or fetch failure
 	ExitUnsupported = 6  // JWE, unknown alg, unsupported feature
 	ExitPolicy      = 7  // refused by policy: weak crypto, unknown crit, none, draft
+	ExitUntrusted   = 8  // verified, but against a key the token itself chose
 	ExitUsage       = 64 // EX_USAGE
 	ExitIOErr       = 74 // EX_IOERR: writing output failed
 )

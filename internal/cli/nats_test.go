@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"encoding/json/v2"
 	"os"
 	"slices"
@@ -61,8 +62,13 @@ func TestNATSVectors(t *testing.T) {
 			if r.code != ExitSignature || !strings.Contains(r.stderr, `hint: nats-io/jwt v2.9.0 signs ML-DSA JWTs with context "NATS jwt v2"`) {
 				t.Errorf("default context: got %d\n%s", r.code, r.stderr)
 			}
+			// A token that carries its own issuer key is only self-anchored.
+			want := ExitOK
+			if c.SelfVerifying {
+				want = ExitUntrusted
+			}
 			r = runCLI(t, "", false, nil, append(append([]string{"verify", "-q", "--nats-mldsa-context"}, ik...), c.Token)...)
-			if r.code != ExitOK {
+			if r.code != want {
 				t.Errorf("NATS context: got %d\n%s", r.code, r.stderr)
 			}
 			if c.SelfVerifying {
@@ -165,8 +171,12 @@ func natsEd25519(t *testing.T, alg, payloadExtra string) (token, account string)
 func TestNATSEd25519(t *testing.T) {
 	tok, acct := natsEd25519(t, "ed25519-nkey", "")
 	r := runCLI(t, "", false, nil, "verify", tok)
-	if r.code != ExitOK || !strings.Contains(r.stderr, "NATS: self-verifying account issuer") {
+	if r.code != ExitUntrusted || !strings.Contains(r.stderr, "NATS: self-verifying account issuer") || !strings.Contains(r.stderr, "UNTRUSTED ISSUER") {
 		t.Fatalf("got %d\n%s", r.code, r.stderr)
+	}
+	// Pinning the issuer anchors it.
+	if r := runCLI(t, "", false, nil, "verify", "-q", "--iss", acct, tok); r.code != ExitOK {
+		t.Errorf("--iss: got %d\n%s", r.code, r.stderr)
 	}
 	if !strings.Contains(r.stdout, `"iat": 1765000000`) {
 		t.Errorf("stdout: %s", r.stdout)
@@ -174,7 +184,7 @@ func TestNATSEd25519(t *testing.T) {
 	// The legacy alg name, matched case-insensitively, over version 2
 	// claims: a v2 token signed over header.payload, as nats-io/jwt accepts.
 	legacy, _ := natsEd25519(t, "ED25519", "")
-	if r := runCLI(t, "", false, nil, "verify", legacy); r.code != ExitOK || strings.Contains(r.stderr, "NATS v1") {
+	if r := runCLI(t, "", false, nil, "verify", legacy); r.code != ExitUntrusted || strings.Contains(r.stderr, "NATS v1") {
 		t.Errorf("legacy alg on v2 claims: got %d\n%s", r.code, r.stderr)
 	}
 	// --issuer-nkey must match iss.
@@ -233,7 +243,7 @@ func TestNATSDecodeGolden(t *testing.T) {
 func TestNATSV1(t *testing.T) {
 	for _, name := range []string{"account.jwt", "user.jwt"} {
 		r := runCLI(t, "", false, nil, "verify", "@"+corpus+"nats/v1/"+name)
-		if r.code != ExitOK || !strings.Contains(r.stderr, "WARNING: NATS v1 JWT") || !strings.Contains(r.stderr, "signature VERIFIED") {
+		if r.code != ExitUntrusted || !strings.Contains(r.stderr, "WARNING: NATS v1 JWT") || !strings.Contains(r.stderr, "signature VERIFIED") {
 			t.Errorf("%s: got %d\n%s", name, r.code, r.stderr)
 		}
 	}
@@ -250,8 +260,12 @@ func TestNATSV1(t *testing.T) {
 	// The header is not signed: changing typ leaves the token valid.
 	parts2 := slices.Clone(parts)
 	parts2[0] = b64.EncodeURL([]byte(`{"typ":"JWT","alg":"ed25519","x":"unsigned"}`))
-	if r := runCLI(t, "", false, nil, "verify", "-q", strings.Join(parts2, ".")); r.code != ExitOK {
+	if r := runCLI(t, "", false, nil, "verify", "-q", strings.Join(parts2, ".")); r.code != ExitUntrusted {
 		t.Errorf("v1 with edited header: got %d\n%s", r.code, r.stderr)
+	}
+	// ... so --typ cannot be checked on one.
+	if r := runCLI(t, "", false, nil, "verify", "-q", "--typ", "JWT", strings.Join(parts2, ".")); r.code != ExitClaims || !strings.Contains(r.stderr, "a NATS v1 header is not signed") {
+		t.Errorf("v1 with --typ: got %d\n%s", r.code, r.stderr)
 	}
 
 	// The payload is signed.
@@ -374,4 +388,95 @@ func TestNATSIssuerSeed(t *testing.T) {
 		t.Errorf("ML-DSA seed: got %d\n%s", r.code, r.stderr)
 	}
 	noSeed(t, r, pqSeed)
+}
+
+// natsToken signs header.payload (or, if v1, the payload alone) with kp.
+func natsToken(t *testing.T, kp nkeys.KeyPair, header, payload string, v1 bool) string {
+	t.Helper()
+	h, p := b64.EncodeURL([]byte(header)), b64.EncodeURL([]byte(payload))
+	in := h + "." + p
+	if v1 {
+		in = p
+	}
+	sig, err := kp.Sign([]byte(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h + "." + p + "." + b64.EncodeURL(sig)
+}
+
+// TestNATSBindingRules covers the nats-io/jwt v2.9.0 rules on who may
+// issue what, and which tokens may carry their own issuer key.
+func TestNATSBindingRules(t *testing.T) {
+	acct, _ := nkeys.CreateAccount()
+	apub, _ := acct.PublicKey()
+	user, _ := nkeys.CreateUser()
+	upub, _ := user.PublicKey()
+	hdr := `{"typ":"JWT","alg":"ed25519-nkey"}`
+
+	// A user cannot issue its own JWT: users are issued by accounts.
+	self := natsToken(t, user, hdr, `{"iss":"`+upub+`","sub":"`+upub+`","nats":{"type":"user","version":2}}`, false)
+	if r := runCLI(t, "", false, nil, "verify", "-q", self); r.code != ExitClaims || !strings.Contains(r.stderr, "a user JWT must be issued by an account key; iss is a user Ed25519 key") {
+		t.Errorf("self-issued user: got %d\n%s", r.code, r.stderr)
+	}
+
+	// A classical issuer cannot vouch for post-quantum account signing keys.
+	pqsk, _ := nkeys.CreatePairWithAlg(nkeys.PrefixByteAccount, nkeys.AlgMLDSA44)
+	pqskPub, _ := pqsk.PublicKey()
+	op, _ := nkeys.CreateOperator()
+	opub, _ := op.PublicKey()
+	acctJWT := natsToken(t, op, hdr, `{"iss":"`+opub+`","sub":"`+apub+`","nats":{"type":"account","version":2,"signing_keys":["`+pqskPub+`"]}}`, false)
+	if r := runCLI(t, "", false, nil, "verify", "-q", acctJWT); r.code != ExitClaims || !strings.Contains(r.stderr, "a classical issuer cannot sign an account with post-quantum signing keys") {
+		t.Errorf("PQ signing key under classical issuer: got %d\n%s", r.code, r.stderr)
+	}
+
+	// A post-quantum user JWT does not carry its issuer's key, even if it
+	// names its own public_key and claims to be self-issued.
+	pqUser, _ := nkeys.CreatePairWithAlg(nkeys.PrefixByteUser, nkeys.AlgMLDSA44)
+	pqUserPub, _ := pqUser.PublicKey()
+	pqUserID, _ := pqUser.ID()
+	pqSelf := natsToken(t, pqUser, `{"typ":"JWT","alg":"ML-DSA-44"}`, `{"iss":"`+pqUserID+`","sub":"`+pqUserID+`","nats":{"type":"user","version":2,"public_key":"`+pqUserPub+`"}}`, false)
+	if r := runCLI(t, "", false, nil, "verify", "-q", pqSelf); r.code != ExitKey || !strings.Contains(r.stderr, "the token does not carry its key") {
+		t.Errorf("PQ user carrying its own key: got %d\n%s", r.code, r.stderr)
+	}
+
+	// A seed in iss is reported, never shown.
+	aseed, _ := acct.Seed()
+	leak := natsToken(t, acct, hdr, `{"iss":"`+string(aseed)+`","sub":"`+upub+`","nats":{"type":"user","version":2}}`, false)
+	if r := runCLI(t, "", false, nil, "verify", "-q", leak); r.code == ExitOK || strings.Contains(r.stdout+r.stderr, string(aseed)) || !strings.Contains(r.stderr, "leaks a private key") {
+		t.Errorf("seed as iss: got %d\n%s", r.code, r.stderr)
+	}
+}
+
+// TestNATSV1NotForJOSE checks that the NATS v1 rule (payload-only
+// signature) never applies to an RFC 9864 "Ed25519" token, nor to keys
+// given with --key, so a NATS-looking payload cannot strip the header's
+// protection from an ordinary JOSE token.
+func TestNATSV1NotForJOSE(t *testing.T) {
+	kp, _ := nkeys.CreateAccount()
+	pub, _ := kp.PublicKey()
+	payload := `{"iss":"` + pub + `","sub":"x","nats":{}}`
+	signed := natsToken(t, kp, `{"alg":"Ed25519","typ":"JWT"}`, payload, true)
+	parts := strings.Split(signed, ".")
+	parts[0] = b64.EncodeURL([]byte(`{"alg":"Ed25519","typ":"at+jwt","kid":"attacker-chosen"}`))
+	forged := strings.Join(parts, ".")
+
+	jwkFile := t.TempDir() + "/k.jwk"
+	ck, _ := nkeys.CryptoPublicKey(kp)
+	if err := os.WriteFile(jwkFile, []byte(`{"kty":"OKP","crv":"Ed25519","x":"`+b64.EncodeURL(ck.(ed25519.PublicKey))+`"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"verify", "-q", "--key", jwkFile, "--typ", "at+jwt", forged},
+		{"verify", "-q", forged},
+	} {
+		if r := runCLI(t, "", false, nil, args...); r.code != ExitSignature {
+			t.Errorf("%v: got %d\n%s", args[:len(args)-1], r.code, r.stderr)
+		}
+	}
+	// With "ed25519-nkey" and --key, v1 rules do not apply either.
+	nkeyHdr := natsToken(t, kp, `{"alg":"ed25519","typ":"JWT"}`, payload, true)
+	if r := runCLI(t, "", false, nil, "verify", "-q", "--key", jwkFile, nkeyHdr); r.code != ExitSignature {
+		t.Errorf("v1 token with --key: got %d\n%s", r.code, r.stderr)
+	}
 }

@@ -89,7 +89,7 @@ func TestNKeySignVerify(t *testing.T) {
 		t.Fatalf("sign: %d %q", r.code, r.stderr)
 	}
 	tok := strings.TrimSpace(r.stdout)
-	if r := runMem(t, files, "", "verify", "-q", tok); r.code != ExitOK {
+	if r := runMem(t, files, "", "verify", "-q", tok); r.code != ExitUntrusted {
 		t.Errorf("verify: %d %q", r.code, r.stderr)
 	}
 	if r := runMem(t, files, "", "verify", "-q", "--issuer-nkey-seed", "a.nk", tok); r.code != ExitOK {

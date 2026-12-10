@@ -226,15 +226,23 @@ func runVerify(env *Env, args []string) int {
 			extra   []claims.Failure
 		)
 		isNATS := !t.JWE && nats.Detect(t.PayloadBytes)
+		// natsPath: the key comes from the NATS issuer rules, not from
+		// --key or a key set.  Only then do NATS v1 signing rules apply.
+		natsPath := isNATS && (len(issuerKeys) > 0 || noSources)
 		if isNATS {
 			extra = nats.Check(t)
-			if nats.V1(t) {
-				t.SigningInput = nats.V1SigningInput(t)
-				v.status = append(v.status, nats.V1Warning)
+		}
+		if natsPath && nats.V1(t) {
+			t.SigningInput = nats.V1SigningInput(t)
+			v.status = append(v.status, nats.V1Warning)
+			if co.typ != "" {
+				extra = append(extra, claims.Failure{Pointer: "/header/typ", Msg: "--typ cannot be checked: a NATS v1 header is not signed"})
 			}
 		}
+		// selfAnchored: the token chose its own verification key.
+		selfAnchored := (natsPath && len(issuerKeys) == 0) || ro.issuerFromToken
 		switch {
-		case isNATS && (len(issuerKeys) > 0 || noSources):
+		case natsPath:
 			keys, kstatus, kerr = nats.IssuerKeys(t, issuerKeys)
 		case noSources && t.Header.Alg != "none":
 			kerr = errNoKeys
@@ -267,6 +275,10 @@ func runVerify(env *Env, args []string) int {
 					rc = verifyOne(t, keys, pol, &po, &co, env.Now(), v, in.verbose, extra)
 				}
 			}
+		}
+		if rc == ExitOK && selfAnchored && co.iss == "" {
+			rc = ExitUntrusted
+			v.status = append(v.status, "UNTRUSTED ISSUER: the token named its own verification key, so this shows only that its iss signed it (exit 8); pin the issuer with --iss, or for NATS with --issuer-nkey or --issuer-nkey-seed, for exit 0")
 		}
 		code = firstFailure(code, rc)
 		if quiet {

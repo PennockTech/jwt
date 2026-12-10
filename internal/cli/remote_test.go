@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"go.pennock.tech/jwt/internal/b64"
 )
 
 // idp is a fake identity provider serving discovery metadata and a JWKS
@@ -123,8 +125,11 @@ func TestVerifyRemote(t *testing.T) {
 	})
 	t.Run("issuer from token", func(t *testing.T) {
 		r := runRemote(t, p, t.TempDir(), "verify", "--issuer-from-token", tok)
-		if r.code != ExitOK || !strings.Contains(r.stderr, "WARNING: KEYS CHOSEN BY THE TOKEN") {
+		if r.code != ExitUntrusted || !strings.Contains(r.stderr, "WARNING: KEYS CHOSEN BY THE TOKEN") {
 			t.Fatalf("got %d\n%s", r.code, r.stderr)
+		}
+		if r := runRemote(t, p, t.TempDir(), "verify", "-q", "--issuer-from-token", "--iss", p.srv.URL, tok); r.code != ExitOK {
+			t.Fatalf("pinned with --iss: got %d\n%s", r.code, r.stderr)
 		}
 	})
 	t.Run("issuer from token without iss", func(t *testing.T) {
@@ -184,4 +189,29 @@ func TestVerifyRemote(t *testing.T) {
 			t.Fatalf("got %d %s %s", code, out.String(), errb.String())
 		}
 	})
+}
+
+// TestJWKSSkipsOct checks that an HMAC key in a key set is never used: a
+// key set is public, so a secret in it is no secret.
+func TestJWKSSkipsOct(t *testing.T) {
+	dir := t.TempDir()
+	secret := "0123456789abcdef0123456789abcdef"
+	if err := os.WriteFile(dir+"/s", []byte(secret), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir+"/p.json", []byte(`{"sub":"x"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	signed := runCLI(t, "", false, nil, "sign", "--secret-file", dir+"/s", "--alg", "HS256", dir+"/p.json")
+	if signed.code != ExitOK {
+		t.Fatalf("sign: %d\n%s", signed.code, signed.stderr)
+	}
+	set := `{"keys":[{"kty":"oct","k":"` + b64.EncodeURL([]byte(secret)) + `"}]}`
+	if err := os.WriteFile(dir+"/set.json", []byte(set), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := runCLI(t, "", false, nil, "verify", "-q", "--jwks", dir+"/set.json", strings.TrimSpace(signed.stdout))
+	if r.code != ExitKey || !strings.Contains(r.stderr, "skipped an HMAC (oct) key") || strings.Contains(r.stdout+r.stderr, secret) {
+		t.Errorf("got %d\n%s", r.code, r.stderr)
+	}
 }

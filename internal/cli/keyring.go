@@ -80,13 +80,24 @@ func (k *keyring) loadRemote(u string, refresh bool) (*remoteSet, error) {
 		k.notes = append(k.notes, "JWKS <"+u+">: skipped "+s)
 	}
 	rs := &remoteSet{url: u, cached: doc.Cached, refreshed: refresh}
-	for _, key := range set.Keys {
-		if key.KTY != "oct" {
-			key = key.Public()
-		}
-		rs.keys = append(rs.keys, key)
-	}
+	rs.keys = k.setKeys("JWKS <"+u+">", set.Keys)
 	return rs, nil
+}
+
+// setKeys keeps the public halves of a JWK Set's keys.  HMAC (oct) keys are
+// skipped with a note: a key set is published, so a secret in one is no
+// secret, and accepting it would let anyone who reads the set forge
+// tokens.  HMAC keys come only from --key, --secret-file or --secret-env.
+func (k *keyring) setKeys(src string, keys []*jwk.Key) []*jwk.Key {
+	var out []*jwk.Key
+	for _, key := range keys {
+		if key.KTY == "oct" {
+			k.notes = append(k.notes, fmt.Sprintf("%s: skipped an HMAC (oct) key: a key set is public, so it cannot hold a secret; give HMAC keys with --key, --secret-file or --secret-env", src))
+			continue
+		}
+		out = append(out, key.Public())
+	}
+	return out
 }
 
 // setup loads every source that does not depend on the token.  It returns
@@ -115,11 +126,8 @@ func (k *keyring) setup(ko *keyOpts, ro *remoteOpts) (issuer string, status []st
 			}
 			for _, key := range set.Keys {
 				key.Source = j
-				if key.KTY != "oct" {
-					key = key.Public()
-				}
-				k.static = append(k.static, key)
 			}
+			k.static = append(k.static, k.setKeys(j, set.Keys)...)
 			continue
 		}
 		rs, err := k.loadRemote(j, false)

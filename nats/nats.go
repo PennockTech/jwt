@@ -20,6 +20,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/nats-io/nkeys"
@@ -45,6 +46,52 @@ type natsSection struct {
 	Version   int       `json:"version"`
 	PublicKey string    `json:"public_key"`
 	Server    *serverID `json:"server_id"`
+	// SigningKeys is a list of public keys (operators), or of public keys
+	// and scoped-key objects with a "key" member (accounts).
+	SigningKeys []jsontext.Value `json:"signing_keys"`
+}
+
+// signingKeys returns the keys listed in nats.signing_keys.
+func (n *natsSection) signingKeys() []string {
+	var out []string
+	for _, raw := range n.SigningKeys {
+		var k string
+		if json.Unmarshal(raw, &k) == nil {
+			out = append(out, k)
+			continue
+		}
+		var scoped struct {
+			Key string `json:"key"`
+		}
+		if json.Unmarshal(raw, &scoped) == nil && scoped.Key != "" {
+			out = append(out, scoped.Key)
+		}
+	}
+	return out
+}
+
+// principalID is an account's principal: the ID of nats.public_key when
+// present (a migrated account), else the subject.
+func (c *natsClaims) principalID() string {
+	if c.Nats.PublicKey != "" {
+		id, err := nkeys.IDFromPublicKey(c.Nats.PublicKey)
+		if err != nil {
+			return ""
+		}
+		return id
+	}
+	return c.Sub
+}
+
+// issuerRoles are the roles that may issue each typed claim, as
+// nats-io/jwt v2.9.0's ExpectedPrefixes give them.
+var issuerRoles = map[string][]nkeys.PrefixByte{
+	"operator":               {nkeys.PrefixByteOperator},
+	"account":                {nkeys.PrefixByteAccount, nkeys.PrefixByteOperator},
+	"activation":             {nkeys.PrefixByteAccount, nkeys.PrefixByteOperator},
+	"user":                   {nkeys.PrefixByteAccount},
+	"authorization_request":  {nkeys.PrefixByteServer},
+	"authorization_response": {nkeys.PrefixByteAccount},
 }
 
 type natsClaims struct {
@@ -88,9 +135,14 @@ func (c *natsClaims) kind() string {
 // A v1 signature covers the base64url payload segment alone, so the header
 // is not signed.  The legacy alg over version 2 claims is an ordinary v2
 // token, signed over header.payload.
+//
+// The RFC 9864 spelling "Ed25519" is never v1: nats-io/jwt v1 wrote
+// "ed25519", and an ordinary JOSE token must not lose its header's
+// protection because its payload has a "nats" member.  Callers apply V1
+// only to keys from IssuerKeys.
 func V1(t *jws.Token) bool {
 	c, ok := parse(t.PayloadBytes)
-	return ok && strings.EqualFold(t.Header.Alg, "ed25519") && c.version() <= 1
+	return ok && t.Header.Alg != "Ed25519" && strings.EqualFold(t.Header.Alg, "ed25519") && c.version() <= 1
 }
 
 // V1Warning describes a NATS v1 JWT's weaker signature.
@@ -144,11 +196,46 @@ func AlgName(a nkeys.Alg) string {
 
 // Abbrev shortens an nkey for messages: PQ public keys run to thousands of
 // characters.
+//
+// Anything shaped like an nkey seed or encoded private key, valid or not,
+// is never shown: a seed with one wrong character is still a seed.
 func Abbrev(k string) string {
+	if LooksLikeSeed(k) {
+		return "(an nkey seed or private key, not shown)"
+	}
 	if len(k) <= 64 {
 		return k
 	}
 	return k[:24] + "…" + k[len(k)-8:]
+}
+
+// LooksLikeSeed reports whether s has the shape of an nkey seed (S…) or
+// encoded private key (P…): the prefix letter, then at least 40 base32
+// characters.  It ignores the checksum on purpose, so near-misses count.
+func LooksLikeSeed(s string) bool {
+	s = strings.TrimSpace(s)
+	if len(s) < 41 || (s[0] != 'S' && s[0] != 'P') {
+		return false
+	}
+	for _, r := range s[1:] {
+		if (r < 'A' || r > 'Z') && (r < '2' || r > '7') {
+			return false
+		}
+	}
+	return true
+}
+
+// describeNKey describes s for a message without ever showing a seed:
+// "an account key ABC…", or "not an nkey".
+func describeNKey(s string) string {
+	if LooksLikeSeed(s) {
+		return Abbrev(s)
+	}
+	info, err := nkeys.Inspect(s)
+	if err != nil {
+		return "not an nkey"
+	}
+	return fmt.Sprintf("%s %s key %s", article(info.Role.String()), AlgName(info.Alg), Abbrev(s))
 }
 
 // keyFromNKey converts a full public nkey to a jwk.Key.
@@ -204,6 +291,9 @@ func IssuerKeys(t *jws.Token, explicit []IssuerKey) (keys []*jwk.Key, status []s
 	if err != nil {
 		return nil, nil, fmt.Errorf("NATS iss %q is not an nkey: %w", Abbrev(c.Iss), err)
 	}
+	if info.Kind == nkeys.KindSeed || info.Kind == nkeys.KindPrivate {
+		return nil, nil, errors.New("NATS: WARNING: iss holds an nkey seed or private key (not shown), not a public key; this token leaks a private key")
+	}
 	if len(explicit) > 0 {
 		var notes, sources []string
 		for _, e := range explicit {
@@ -236,12 +326,17 @@ func IssuerKeys(t *jws.Token, explicit []IssuerKey) (keys []*jwk.Key, status []s
 		return []*jwk.Key{k}, []string{fmt.Sprintf("NATS: self-verifying %s issuer (iss is the Ed25519 public key); shows that %s signed it, not that it is trusted", info.Role, c.Iss)}, nil
 	}
 
-	// Post-quantum: the token may carry its issuer's full key.
+	// Post-quantum: some tokens carry their issuer's full key, as
+	// nats-io/jwt v2.9.0's selfVerifyKey allows: a self-signed operator, an
+	// account signed by its principal, and an authorization request's
+	// server key.  Any other token needs the key from the caller.
 	var cands []struct{ ptr, key string }
-	if c.Nats.PublicKey != "" {
+	switch kind := c.kind(); {
+	case kind == "operator" && c.Nats.PublicKey != "" && c.Iss == c.Sub:
 		cands = append(cands, struct{ ptr, key string }{"/nats/public_key", c.Nats.PublicKey})
-	}
-	if c.Nats.Server != nil && c.Nats.Server.PublicKey != "" {
+	case kind == "account" && c.Nats.PublicKey != "" && c.Iss == c.principalID():
+		cands = append(cands, struct{ ptr, key string }{"/nats/public_key", c.Nats.PublicKey})
+	case kind == "authorization_request" && c.Nats.Server != nil && c.Nats.Server.PublicKey != "":
 		cands = append(cands, struct{ ptr, key string }{"/nats/server_id/public_key", c.Nats.Server.PublicKey})
 	}
 	for _, cand := range cands {
@@ -292,6 +387,17 @@ func Check(t *jws.Token) []claims.Failure {
 		add("/payload/iss", "header alg %q does not match the issuer's algorithm (%s)", t.Header.Alg, AlgName(nkeys.Algorithm(c.Iss)))
 	}
 
+	// The issuer's role must fit the claim type.
+	if roles, ok := issuerRoles[c.kind()]; ok && c.Iss != "" {
+		if !nkeys.IsValidID(c.Iss) || !slices.Contains(roles, nkeys.Prefix(c.Iss)) {
+			var names []string
+			for _, r := range roles {
+				names = append(names, article(r.String()))
+			}
+			add("/payload/iss", "a %s JWT must be issued by %s key; iss is %s", c.kind(), strings.Join(names, " or "), describeNKey(c.Iss))
+		}
+	}
+
 	// Claims version rules.
 	ver := c.version()
 	switch kind := c.kind(); {
@@ -331,6 +437,36 @@ func Check(t *jws.Token) []claims.Failure {
 			add("/payload/nats/public_key", "public_key on a classical account subject must be a valid post-quantum account public key")
 		}
 	}
+	// Signing keys.
+	switch c.kind() {
+	case "operator":
+		for _, sk := range c.Nats.signingKeys() {
+			if !nkeys.Algorithm(sk).IsPostQuantum() {
+				continue
+			}
+			if !subPQ {
+				add("/payload/nats/signing_keys", "a classical operator cannot have post-quantum signing keys")
+			} else if !nkeys.IsValidPublicOperatorKey(sk) {
+				add("/payload/nats/signing_keys", "%s is not a valid operator public signing key", describeNKey(sk))
+			}
+		}
+	case "account":
+		pid := c.principalID()
+		hasPQPrincipal := subPQ || pubPQ
+		for _, sk := range c.Nats.signingKeys() {
+			skPQ := nkeys.Algorithm(sk).IsPostQuantum()
+			if (hasPQPrincipal || skPQ) && pid != "" && (sk == pid || nkeys.MatchPublicKeyToID(sk, pid) == nil) {
+				add("/payload/nats/signing_keys", "the account principal %s cannot also be a signing key", Abbrev(pid))
+			}
+			if skPQ && !nkeys.IsValidPublicAccountKey(sk) {
+				add("/payload/nats/signing_keys", "%s is not a valid account public signing key", describeNKey(sk))
+			}
+			if skPQ && !signer.IsPostQuantum() {
+				add("/payload/nats/signing_keys", "a classical issuer cannot sign an account with post-quantum signing keys")
+			}
+		}
+	}
+
 	switch c.kind() {
 	case "operator", "account", "user":
 		// Monotonic rule: a classical signer cannot vouch for PQ identities.

@@ -120,7 +120,7 @@ These display options apply to `decode` and `verify`:
 | `--secret-file FILE`, `--secret-env VAR` | An HMAC secret. Add `--secret-encoding base64\|base64url\|hex` if it is encoded. |
 | `--jwks URL\|FILE` | A JWK Set. |
 | `--issuer URL` | OpenID Connect Discovery, with RFC 8414 as a fallback. The metadata's `issuer` must equal the URL exactly, and the token's `iss` must match it. |
-| `--issuer-from-token` | Discovery driven by the token's own `iss`. This shows only that the issuer named in the token signed it, and the output says so in capitals. |
+| `--issuer-from-token` | Discovery driven by the token's own `iss`. This shows only that the issuer named in the token signed it: the output says so in capitals, and a good signature exits 8, not 0, unless `--iss` pins the issuer. |
 | *(nothing)* | Works for NATS JWTs only (see below). |
 
 Fetches are https only (`--insecure-http` overrides) and capped at 1 MiB.
@@ -128,10 +128,20 @@ Responses are cached under the user cache directory (`jwt/`). The cache
 honours Cache-Control, and revalidates with ETag and Last-Modified.
 `--no-cache` bypasses it.
 
+The cache keeps a response for at most 24 hours, whatever its max-age. It
+keeps only responses fetched over https at every hop: a response reached by
+a redirect to plain http under `--insecure-http` is never cached. The cache
+directory must be a real directory (not a symlink) and, on Unix, owned by
+you and inaccessible to anyone else; otherwise it is not used.
+
 If a token's `kid` is missing from a cached key set, the set is refetched
 once, which handles key rotation.
 
 `jku` and `x5u` are never followed.
+
+HMAC (`oct`) keys in a key set, whether from `--jwks` or fetched, are
+skipped with a note: a key set is public, so it cannot hold a secret. Give
+HMAC keys with `--key`, `--secret-file` or `--secret-env`.
 
 ### Rules
 
@@ -181,6 +191,7 @@ Problems found anywhere appear as comments with a capitalised prefix:
 | 5 | No usable key, or loading or fetching a key failed |
 | 6 | Unsupported (JWE, unknown algorithm, …) |
 | 7 | Refused by policy (weak key, unknown `crit`, `none`, draft algorithm) |
+| 8 | The signature verified, but against a key the token itself chose (`--issuer-from-token`, NATS without `--issuer-nkey`); pin the issuer for 0 |
 | 64 | Usage error (`EX_USAGE`) |
 | 74 | Writing the output failed (`EX_IOERR`) |
 
@@ -242,14 +253,40 @@ private key appears inside a token, it gets a loud warning.
 - **v1 tokens.** These come from nats-io/jwt before v2: alg `ed25519` over
   v1 claims, which have a top-level `type`. Their signature covers only the
   payload segment, not `header.payload`, so the header is not protected; the
-  output warns about this. The alg `ed25519` over version 2 claims is an
-  ordinary v2 token, as nats-io/jwt treats it.
+  output warns about this, and `--typ` is refused because there is no
+  signed `typ` to check. The alg `ed25519` over version 2 claims is an
+  ordinary v2 token, as nats-io/jwt treats it. The v1 rule applies only to
+  NATS issuer keys, never to keys given with `--key` and never to the RFC 9864
+  alg `Ed25519`, so it cannot strip the header's protection from an ordinary
+  token.
 - **ML-DSA tokens.**
   - The `iss` is a hash ID, so the full key comes from the token itself: an
     operator's or account's `public_key`, or an authorization request's
     `server_id.public_key`.
   - Otherwise it comes from `--issuer-nkey NKEY|FILE` or `--issuer-nkey-seed FILE`.
   - Either way, the key must hash to `iss`.
+  - A token is self-verifying only where nats-io/jwt allows it: an operator
+    signed by itself, an account signed by its own key, and an authorization
+    request signed by its server. A user JWT never carries its issuer's key.
+
+When the key came from the token itself (every Ed25519 token, and the
+self-verifying ML-DSA cases), a good signature shows only that `iss` signed
+the token, not that `iss` is anyone you trust. `verify` then exits 8, not 0,
+and says so. Pin the issuer with `--iss`, `--issuer-nkey` or
+`--issuer-nkey-seed` for exit 0.
+
+`verify` also applies the nats-io/jwt v2.9.0 binding rules:
+
+- The issuer's role must suit the claim type. Operators issue operator and
+  account JWTs; accounts (or their operator) issue activations; accounts
+  issue users and authorization responses; servers issue authorization
+  requests. A user that issues its own JWT is refused.
+- An account's signing keys must not include the account's own key. A
+  post-quantum signing key must be a valid account key, and a classical
+  issuer cannot sign an account whose signing keys are post-quantum.
+- An operator's post-quantum signing keys must be valid operator keys, and
+  a classical operator cannot have them.
+- An `iss` holding a seed or private key is refused, and never shown.
 
 `--issuer-nkey NKEY|FILE` gives an issuer's public nkey.
 `--issuer-nkey-seed FILE` reads an nkey seed, such as an nsc `.nk` file, and
