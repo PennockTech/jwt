@@ -20,7 +20,7 @@ func runMem(t *testing.T, files map[string][]byte, stdin string, args ...string)
 		Now:    func() time.Time { return fixedNow },
 		ReadFile: func(p string) ([]byte, error) {
 			if b, ok := files[p]; ok {
-				return b, nil
+				return append([]byte(nil), b...), nil // a fresh copy, as os.ReadFile gives
 			}
 			return os.ReadFile(p)
 		},
@@ -28,7 +28,7 @@ func runMem(t *testing.T, files map[string][]byte, stdin string, args ...string)
 			if _, ok := files[p]; ok {
 				return &fs.PathError{Op: "open", Path: p, Err: fs.ErrExist}
 			}
-			files[p] = b
+			files[p] = append([]byte(nil), b...) // as a file would: callers may wipe b
 			return nil
 		},
 	}

@@ -89,6 +89,7 @@ secrets are only accepted from `--secret-file` and `--secret-env`.
 | `keygen` | Generate a key for any signing algorithm, as a JWK or PEM. |
 | `jwk thumbprint\|public\|convert` | RFC 7638 thumbprints; strip private material; convert between PEM and JWK. |
 | `jwks [show]` | Show a JWK Set from a file, a URL or an issuer, with each key annotated. |
+| `nkey gen\|public\|inspect\|export\|import` | NATS nkeys: generate, derive public keys and IDs, describe, and convert to and from JWK or PEM. |
 | `base64url` (`b64u`) | Encode or decode base64url (with `--std`, `--pad` and `--pem` for the other dialects). |
 
 Options follow getopt conventions:
@@ -256,6 +257,23 @@ uses only the public key derived from it. The seed is never printed, and a
 seed given on the command line is refused. Either option also works for
 Ed25519 tokens, where the key must equal `iss`. A creds file holds the
 user's seed, not its issuer's, and the error says so.
+
+`jwt nkey` covers what `nk` is usually needed for:
+
+```bash
+jwt nkey gen account --alg ML-DSA-44 --out account.nk --public-out account.pub
+jwt nkey public account.nk          # full public key
+jwt nkey public --id account.nk     # the ID that iss and sub hold
+jwt nkey inspect account.nk         # kind, role, algorithm, keys, JWK thumbprint
+jwt nkey export --private account.nk > account.jwk   # usable with jwt sign
+jwt nkey import --role account --private account.jwk # back to a seed
+```
+
+Roles are operator, account, user, server, cluster and curve. Signing keys
+are Ed25519 or ML-DSA-44/65/87; curve keys are X25519 or X-Wing+ML-DSA-44,
+and are not exported. A seed or private key is read only from a file or
+stdin, never from the command line. Only `gen` and `import --private` print
+one.
 
 This proves who signed a token, not that the signer is trusted: the output
 says so. The identity binding and claims version rules of nats-io/jwt v2.9.0

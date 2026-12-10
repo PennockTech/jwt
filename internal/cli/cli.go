@@ -60,6 +60,7 @@ func commands() []command {
 		{name: "keygen", summary: "generate a signing key (JWK or PEM)", run: runKeygen},
 		{name: "jwk", summary: "thumbprint, public, convert: work with JWKs and PEM keys", run: runJWK},
 		{name: "jwks", summary: "show a JWK Set (file, URL or issuer) with annotations", run: runJWKS},
+		{name: "nkey", summary: "gen, public, inspect, export, import: work with NATS nkeys", run: runNKey},
 		{name: "base64url", aliases: []string{"b64u"}, summary: "base64url (or base64/PEM) encode and decode", run: runBase64},
 		{name: "version", summary: "show version", run: runVersion},
 		{name: "help", summary: "show help", run: runHelp},
