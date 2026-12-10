@@ -249,3 +249,15 @@ func usable(k *jwk.Key, a *alg.Algorithm) string {
 	}
 	return ""
 }
+
+// UnknownCrit returns the names in the header's "crit" that we do not
+// implement.
+func UnknownCrit(h *Header) []string {
+	var out []string
+	for _, c := range h.Crit {
+		if !slices.Contains(understoodCrit, c) && !slices.Contains(registeredHeaders, c) {
+			out = append(out, c)
+		}
+	}
+	return out
+}

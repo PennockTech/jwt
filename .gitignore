@@ -32,3 +32,6 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# The jwt binary built by "go build ./cmd/jwt" at the top level
+/jwt

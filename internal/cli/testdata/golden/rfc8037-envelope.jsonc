@@ -1,0 +1,9 @@
+// signature NOT verified (decode only)
+// payload is not JSON (26 bytes); shown as a JSON string
+{
+  "header": {
+    "alg": "EdDSA"  // EdDSA, RFC 8037 §3.1
+    // DEPRECATED: deprecated by RFC 9864; prefer Ed25519 or Ed448
+  },
+  "payload": "Example of Ed25519 signing"
+}

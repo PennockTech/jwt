@@ -359,4 +359,3 @@ func digest256(s string) []byte {
 	h.Write([]byte(s))
 	return h.Sum(nil)
 }
-

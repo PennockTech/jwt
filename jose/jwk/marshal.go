@@ -41,7 +41,6 @@ type out struct {
 
 func encInt(i *big.Int) string { return b64.EncodeURL(i.Bytes()) }
 
-
 // publicOut fills the public members for key, plus the alg that AKP keys
 // require.
 func publicOut(key any) (*out, error) {
