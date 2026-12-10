@@ -98,7 +98,7 @@ How `jwt` treats secrets in its messages:
 - **Command-line values are echoed freely**, since they are already on your
   screen and in your shell history. The exception is anything that looks
   like private key material: an nkey seed (even mistyped), PEM private-key
-  armour, or a JWK with private members. That is refused, without being
+  armour, a creds file, or a JWK with private members. That is refused, without being
   shown, with a reminder that it is now in your shell history.
 - **Values read from a file, an environment variable or stdin are never
   echoed** if they could be secret. Errors about a malformed key or secret
@@ -116,6 +116,9 @@ How `jwt` treats secrets in its messages:
   `jwk public`.
 - HMAC keys have no thumbprint: it would be an unsalted hash of the secret.
 - URLs with a user name or password are refused.
+- `--out` files are created mode 0600, and never overwrite a file.
+
+`jwt help secrets` gives these rules in brief.
 
 Secrets in memory are erased where Go allows it. Every command runs under
 `runtime/secret`, which erases the registers, stack and heap memory used
@@ -166,12 +169,16 @@ Options follow getopt conventions:
   `-k FILE`.
 - Options may come after operands. `--` ends the options, and `-` means
   stdin.
-- `-h` or `--help` lists a command's options.
+- `-h`, `--help` or `jwt help COMMAND` lists a command's options.
+  `jwt help topics` lists the other help topics: exit codes, token input,
+  secrets, and an Agent Skill.
 - An option value may not be empty, and an option that is not marked
   repeatable may be given only once: `--iss a --iss b` is an error, not
   "the last one wins".
 - Files and stdin are read up to 64 MiB; larger input is an error, never
   silently truncated.
+- Several keys from `jwk public`, `jwk convert` or `nkey export` are written
+  as one JWK Set, or with `--format pem` as PEM blocks one after another.
 
 These display options apply to `decode` and `verify`:
 
