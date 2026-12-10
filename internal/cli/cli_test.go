@@ -25,22 +25,38 @@ type result struct {
 	stdout, stderr string
 }
 
+// testEnv is the environment commands run in under test: in-memory
+// stdin, stdout and stderr, a fixed clock, an empty environment, real
+// files to read and no writes.  Tests change what they need.
+type testEnv struct {
+	Env
+	out, err bytes.Buffer
+}
+
+func newTestEnv(stdin string) *testEnv {
+	te := &testEnv{}
+	te.Env = Env{
+		Stdin:     strings.NewReader(stdin),
+		Stdout:    &te.out,
+		Stderr:    &te.err,
+		Getenv:    func(string) string { return "" },
+		Now:       func() time.Time { return fixedNow },
+		ReadFile:  os.ReadFile,
+		WriteFile: func(string, []byte) error { return errors.New("no writes in tests") },
+	}
+	return te
+}
+
+func (te *testEnv) run(args ...string) result {
+	return result{Main(args, &te.Env), te.out.String(), te.err.String()}
+}
+
 func runCLI(t *testing.T, stdin string, tty bool, env map[string]string, args ...string) result {
 	t.Helper()
-	var out, errb bytes.Buffer
-	e := &Env{
-		Stdin:       strings.NewReader(stdin),
-		Stdout:      &out,
-		Stderr:      &errb,
-		Getenv:      func(k string) string { return env[k] },
-		Now:         func() time.Time { return fixedNow },
-		StdoutIsTTY: tty,
-		StdinIsTTY:  stdin == "" && tty,
-		ReadFile:    os.ReadFile,
-		WriteFile:   func(string, []byte) error { return errors.New("no writes in tests") },
-	}
-	code := Main(args, e)
-	return result{code, out.String(), errb.String()}
+	te := newTestEnv(stdin)
+	te.Getenv = func(k string) string { return env[k] }
+	te.StdoutIsTTY, te.StdinIsTTY = tty, stdin == "" && tty
+	return te.run(args...)
 }
 
 func golden(t *testing.T, name, got string) {
@@ -314,12 +330,10 @@ type failWriter struct{}
 func (failWriter) Write([]byte) (int, error) { return 0, errors.New("broken pipe") }
 
 func TestOutputErrorIsIOErr(t *testing.T) {
-	var errb bytes.Buffer
-	code := Main([]string{"version"}, &Env{
-		Stdin: strings.NewReader(""), Stdout: failWriter{}, Stderr: &errb,
-		Getenv: func(string) string { return "" }, Now: time.Now, ReadFile: os.ReadFile,
-	})
-	if code != ExitIOErr || !strings.Contains(errb.String(), "broken pipe") {
-		t.Errorf("got %d %q", code, errb.String())
+	te := newTestEnv("")
+	te.Stdout = failWriter{}
+	r := te.run("version")
+	if r.code != ExitIOErr || !strings.Contains(r.stderr, "broken pipe") {
+		t.Errorf("got %d %q", r.code, r.stderr)
 	}
 }

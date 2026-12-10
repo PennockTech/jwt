@@ -1,15 +1,12 @@
 package cli
 
 import (
-	"bytes"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"go.pennock.tech/jwt/internal/b64"
 )
@@ -57,17 +54,10 @@ func (p *idp) set(keys ...string) {
 
 func runRemote(t *testing.T, p *idp, cache string, args ...string) result {
 	t.Helper()
-	var out, errb bytes.Buffer
-	e := &Env{
-		Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errb,
-		Getenv:     func(string) string { return "" },
-		Now:        func() time.Time { return fixedNow },
-		ReadFile:   os.ReadFile,
-		WriteFile:  func(string, []byte) error { return errors.New("no writes") },
-		HTTPClient: p.srv.Client(),
-		CacheDir:   func() (string, error) { return cache, nil },
-	}
-	return result{Main(args, e), out.String(), errb.String()}
+	te := newTestEnv("")
+	te.HTTPClient = p.srv.Client()
+	te.CacheDir = func() (string, error) { return cache, nil }
+	return te.run(args...)
 }
 
 func readFile(t *testing.T, p string) string {
@@ -179,14 +169,11 @@ func TestVerifyRemote(t *testing.T) {
 		mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(tok + "\n")) })
 		s := httptest.NewTLSServer(mux)
 		defer s.Close()
-		var out, errb bytes.Buffer
-		code := Main([]string{"decode", "--json", "-u", s.URL + "/token"}, &Env{
-			Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errb,
-			Getenv: func(string) string { return "" }, Now: func() time.Time { return fixedNow },
-			ReadFile: os.ReadFile, HTTPClient: s.Client(),
-		})
-		if code != ExitOK || !strings.Contains(out.String(), `"sub": "s"`) {
-			t.Fatalf("got %d %s %s", code, out.String(), errb.String())
+		te := newTestEnv("")
+		te.HTTPClient = s.Client()
+		r := te.run("decode", "--json", "-u", s.URL+"/token")
+		if r.code != ExitOK || !strings.Contains(r.stdout, `"sub": "s"`) {
+			t.Fatalf("got %d %s %s", r.code, r.stdout, r.stderr)
 		}
 	})
 }

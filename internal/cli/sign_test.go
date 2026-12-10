@@ -12,29 +12,25 @@ import (
 	"go.pennock.tech/jwt/internal/b64"
 )
 
-// runMem is runCLI with an in-memory WriteFile that refuses to overwrite.
+// runMem runs a command with files, an in-memory file system over the
+// real one, which WriteFile adds to but never overwrites.
 func runMem(t *testing.T, files map[string][]byte, stdin string, args ...string) result {
 	t.Helper()
-	var out, errb bytes.Buffer
-	e := &Env{
-		Stdin: strings.NewReader(stdin), Stdout: &out, Stderr: &errb,
-		Getenv: func(string) string { return "" },
-		Now:    func() time.Time { return fixedNow },
-		ReadFile: func(p string) ([]byte, error) {
-			if b, ok := files[p]; ok {
-				return append([]byte(nil), b...), nil // a fresh copy, as os.ReadFile gives
-			}
-			return os.ReadFile(p)
-		},
-		WriteFile: func(p string, b []byte) error {
-			if _, ok := files[p]; ok {
-				return &fs.PathError{Op: "open", Path: p, Err: fs.ErrExist}
-			}
-			files[p] = append([]byte(nil), b...) // as a file would: callers may wipe b
-			return nil
-		},
+	te := newTestEnv(stdin)
+	te.ReadFile = func(p string) ([]byte, error) {
+		if b, ok := files[p]; ok {
+			return append([]byte(nil), b...), nil // a fresh copy, as os.ReadFile gives
+		}
+		return os.ReadFile(p)
 	}
-	return result{Main(args, e), out.String(), errb.String()}
+	te.WriteFile = func(p string, b []byte) error {
+		if _, ok := files[p]; ok {
+			return &fs.PathError{Op: "open", Path: p, Err: fs.ErrExist}
+		}
+		files[p] = append([]byte(nil), b...) // as a file would: callers may wipe b
+		return nil
+	}
+	return te.run(args...)
 }
 
 func TestSignReproducesRFCVectors(t *testing.T) {
