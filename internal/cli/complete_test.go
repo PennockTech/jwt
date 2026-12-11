@@ -151,6 +151,12 @@ func TestCompletionChoices(t *testing.T) {
 			}
 			return nil
 		},
+		"version --sbom": func(v string) error {
+			if r := runCLI(t, "", false, nil, "version", "--sbom", v); r.code != ExitOK || r.stdout == "" {
+				return errors.New(r.stderr)
+			}
+			return nil
+		},
 		"completion SHELL": func(v string) error {
 			if r := runCLI(t, "", false, nil, "completion", v); r.code != ExitOK || r.stdout == "" {
 				return errors.New(r.stderr)
@@ -285,6 +291,8 @@ var shellCases = []completionCase{
 	{"jwt verify --insecure-http --issuer ", []string{"https:", "http:"}, nil},
 	{"jwt jwks show ", []string{"-", "alpha.jwk", "https:"}, nil},
 	{"jwt decode -u ", []string{"https:"}, nil},
+	{"jwt version --sbom ", []string{"cyclonedx", "spdx"}, nil},
+	{"jwt help al", []string{"algorithms"}, nil},
 }
 
 // completionDir makes the files the cases complete.

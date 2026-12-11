@@ -32,7 +32,7 @@ type policyOpts struct {
 }
 
 func (p *policyOpts) register(fs *optSet) {
-	fs.Var(&p.algs, "alg", "accept only this `ALG` (repeatable or comma-separated); never widens what the key allows")
+	fs.Var(&p.algs, "alg", "accept only this `ALG` (repeatable or comma-separated); never widens what the key allows; jwt help algorithms lists them")
 	fs.choices("alg", ",", algChoices(func(*alg.Algorithm) bool { return true }))
 	fs.StringVar(&p.kid, "kid", "", "select keys by this `KID` instead of the header's kid")
 	fs.BoolVar(&p.allowNone, "allow-none", false, `accept unsigned tokens (alg "none")`)

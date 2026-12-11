@@ -5,6 +5,10 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"text/tabwriter"
+
+	"go.pennock.tech/jwt/jose/alg"
+	"go.pennock.tech/jwt/nats"
 )
 
 // exitCodes documents the exit codes; it is the one source for the help
@@ -55,11 +59,51 @@ func helpTopics() []helpTopic {
 			b.WriteString("\nAnd jwt help COMMAND, the same as jwt COMMAND --help.\n")
 			return b.String()
 		}},
+		{"algorithms", "the algorithms jwt signs and verifies, and nkey algorithms", algorithmsText},
 		{"exit-codes", "what each exit status means", exitCodesText},
 		{"input", "ways to give jwt a token", file("input.txt")},
 		{"secrets", "how secrets are read, kept out of output, and erased", file("secrets.txt")},
 		{"skill", "an Agent Skill (SKILL.md) for AI agents that use jwt", skillText(file("skill.md"))},
 	}
+}
+
+func algorithmsText() string {
+	var b strings.Builder
+	b.WriteString("Algorithms\n\n" +
+		"JWS algorithms, the \"alg\" a token's header names.  jwt verify checks\n" +
+		"each (\"none\" only with --allow-none); sign and keygen use those marked\n" +
+		"sign.\n\n")
+	tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
+	fmt.Fprintf(tw, "  ALG\tKEY\tSTATUS\tUSE\n")
+	for _, a := range alg.All() {
+		key := a.Family.String()
+		switch {
+		case a.Curve != "":
+			key += " " + a.Curve
+		case a.Hash != 0:
+			key += " " + a.Hash.String()
+		}
+		use := "verify"
+		if a.CanSign() {
+			use = "sign, verify"
+		}
+		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n", a.Name, key, a.Status, use)
+	}
+	_ = tw.Flush() // to a strings.Builder: cannot fail
+	b.WriteString("\nStatus:\n" +
+		"  standard    registered in the IANA JOSE registry\n" +
+		"  deprecated  registered, but marked deprecated: jwt says why when used\n" +
+		"  draft       specified only in an Internet-Draft, which may change\n" +
+		"  private     a name only one ecosystem uses (NATS), not registered\n" +
+		"\nNATS nkey algorithms (jwt nkey gen --alg):\n\n")
+	for _, a := range nkeyAlgs {
+		use := "signing"
+		if !a.CanVerify() {
+			use = "curve (encryption)"
+		}
+		fmt.Fprintf(&b, "  %-20s %s\n", nats.AlgName(a), use)
+	}
+	return b.String()
 }
 
 func exitCodesText() string {

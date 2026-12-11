@@ -220,7 +220,7 @@ func runSign(env *Env, args []string) int {
 		compact, embedPrivate bool
 	)
 	ko.register(fs)
-	fs.StringVar(&algName, "alg", "", "signing `ALG` (default: the key's JWK alg, else the natural choice for the key type)")
+	fs.StringVar(&algName, "alg", "", "signing `ALG` (default: the key's JWK alg, else the natural choice for the key type; jwt help algorithms lists them)")
 	fs.StringVar(&kid, "kid", "", "header `KID` (default: the key's JWK kid, else its RFC 7638 thumbprint; never for HMAC)")
 	fs.BoolVar(&noKid, "no-kid", false, "omit kid")
 	fs.StringVar(&typ, "typ", "JWT", "header `TYP`")

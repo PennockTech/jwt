@@ -12,7 +12,7 @@ if (( BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 2) ))
 fi
 
 _jwt_commands="decode show verify diff extract sign keygen jwk jwks nkey hmac cert time base64url b64u completion version help"
-_jwt_topics="topics exit-codes input secrets skill"
+_jwt_topics="topics algorithms exit-codes input secrets skill"
 
 # _jwt_canon NAME: the command an alias names, in REPLY.
 _jwt_canon() {
@@ -158,8 +158,8 @@ _jwt_spec() {
       _jwt_alias=()
       _jwt_op=(shells 1 0 12) ;;
     version)
-      _jwt_opts=(-h --help --json)
-      _jwt_val=()
+      _jwt_opts=(-h --help --json --sbom)
+      _jwt_val=([--sbom]='formats 13')
       _jwt_rep=()
       _jwt_alias=([-j]=--json [--json]=-j)
       _jwt_op=(none 0 0 0) ;;
@@ -188,6 +188,7 @@ _jwt_list() {
     10) _jwt_r=(hex base64 base64url) ;;
     11) _jwt_r=(sha256 sha384 sha512 sha1) ;;
     12) _jwt_r=(zsh bash) ;;
+    13) _jwt_r=(cyclonedx spdx) ;;
   esac
 }
 

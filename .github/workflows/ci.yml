@@ -55,10 +55,17 @@ jobs:
           go-version-file: go.mod
       - name: Go test
         run: go test -race ./...
-      - name: Release build reports memory erasure
+      - name: Release build reports memory erasure, and its SBOMs
         run: |
+          set -eu
           go build -trimpath -o "$RUNNER_TEMP/jwt" ./cmd/jwt
-          "$RUNNER_TEMP/jwt" version --json | jq -e '.schema == 1 and .features.memory_erasure'
+          "$RUNNER_TEMP/jwt" version --json | jq -e '.schema == 2 and .features.memory_erasure and (.dependencies | length > 0)'
+          # The binary's own SBOM is the one the release workflow writes for it.
+          for format in cyclonedx spdx; do
+            "$RUNNER_TEMP/jwt" version --sbom "$format" > "$RUNNER_TEMP/self.json"
+            go run ./internal/cmd/sbom "$format" "$RUNNER_TEMP/jwt" > "$RUNNER_TEMP/release.json"
+            cmp "$RUNNER_TEMP/self.json" "$RUNNER_TEMP/release.json"
+          done
 
   checks:
     name: Formatting, tidiness, lint

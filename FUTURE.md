@@ -87,3 +87,12 @@ fetches: an explicit command, a timeout, and nothing followed automatically.
   run after parsing, so completion cannot see them. Declaring them beside
   the options would let zsh stop offering `--json` after `--jsonc`, and the
   checks and help would share one source.
+
+## SBOM dependency graph
+
+`jwt version --sbom` lists every module linked in, from the build
+information in the binary, which records no graph: each is a dependency of
+`jwt`. The release workflow could add the graph from `go mod graph`, but
+then the release SBOMs would no longer be what the binaries print.
+SPDX 3 and CycloneDX 1.7 are not needed yet; 2.3 and 1.6 are what more
+tools read.

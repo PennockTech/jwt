@@ -76,7 +76,7 @@ func commands() []command {
 		{name: "time", summary: "convert times: epoch seconds, RFC 3339, durations from now", run: runTime},
 		{name: "base64url", aliases: []string{"b64u"}, summary: "base64url (or base64/PEM) encode and decode", run: runBase64},
 		{name: "completion", summary: "completion zsh|bash: write a shell completion script", run: runCompletion},
-		{name: "version", summary: "show version and features (--json for tools)", run: runVersion},
+		{name: "version", summary: "show the version (--json for tools, --sbom for an SBOM)", run: runVersion},
 		{name: "help", summary: "help [COMMAND|TOPIC]: a command's options, or a topic (jwt help topics)", run: runHelp},
 	}
 }
@@ -189,7 +189,7 @@ func usage(w io.Writer) {
 		}
 		fmt.Fprintf(w, "  %-20s %s\n", name, c.summary)
 	}
-	fmt.Fprintf(w, "\nRun 'jwt help COMMAND' (or 'jwt COMMAND -h') for a command's options,\nand 'jwt help TOPIC' for a topic: %s.\n", topicNames())
+	fmt.Fprintf(w, "\nRun 'jwt help COMMAND' (or 'jwt COMMAND -h') for a command's options,\nand 'jwt help TOPIC' for a topic:\n  %s.\n", topicNames())
 }
 
 // stringList is a repeatable string flag.

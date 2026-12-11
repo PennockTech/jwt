@@ -94,7 +94,7 @@ func runKeygen(env *Env, args []string) int {
 		bits                      int
 		allowWeak                 bool
 	)
-	fs.StringVar(&algName, "alg", "", "the algorithm (`ALG`) the key is for, eg ML-DSA-65, Ed25519, ES256, RS256, HS256 (required)")
+	fs.StringVar(&algName, "alg", "", "the algorithm (`ALG`) the key is for, eg ML-DSA-65, Ed25519, ES256, RS256, HS256 (required; jwt help algorithms lists them)")
 	format.register(fs)
 	fs.StringVar(&out, "out", "", "write the private key to `FILE` (created 0600; never overwritten)")
 	fs.StringVar(&pubOut, "public-out", "", "write the public key to `FILE`")
