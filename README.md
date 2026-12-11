@@ -572,9 +572,9 @@ The GitHub Actions in this repository are pinned by commit hash:
 `pinact run -u --min-age 7` updates them, and `zizmor` audits the workflows
 (CI runs it too).
 
-[FUTURE.md](FUTURE.md) lists ideas left for later (bound tokens, gateway
-profiles, JWE decryption, SD-JWT, HAR files), and the rule for what is in
-scope.
+[FUTURE.md](FUTURE.md) lists what is planned for v0.3.0, ideas left for later
+(bound tokens, gateway profiles, ACME, JWE decryption, SD-JWT, HAR files),
+and the rule for what is in scope.
 
 ### Releasing
 
