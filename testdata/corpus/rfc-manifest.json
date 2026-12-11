@@ -184,5 +184,24 @@
       "license": "IETF-TLP-4.e-BSD",
       "note": "non-empty ML-DSA context must not verify"
     }
+  ],
+  "keys": [
+    {
+      "name": "rfc7517-b-x5c",
+      "key": "rfc7517/b-x5c.pub.jwk",
+      "x5c": "consistent",
+      "source": "RFC 7517 Appendix B",
+      "url": "https://www.rfc-editor.org/rfc/rfc7517.html#appendix-B",
+      "license": "IETF-TLP-4.e-BSD",
+      "note": "the leaf certificate (expired 2018, SHA-1 signed) holds the same RSA key as n and e"
+    },
+    {
+      "name": "rfc7638-s3.1",
+      "key": "rfc7638/s3.1-rsa.pub.jwk",
+      "thumbprint": "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs",
+      "source": "RFC 7638 Section 3.1",
+      "url": "https://www.rfc-editor.org/rfc/rfc7638.html#section-3.1",
+      "license": "IETF-TLP-4.e-BSD"
+    }
   ]
 }

@@ -1,0 +1,53 @@
+{
+  "authorizations": [
+    {
+      "account_key": "acme/keys/account-rs256.pem",
+      "thumbprint": "8XEAtWcsUlHquT7mw3tRa9ATXfpwt0zC0FKWVwJ0aZw",
+      "token": "evaGxfADs6pSRb2LAv9IZf17Dt3juxGJ-PCt92wr-oA",
+      "key_authorization": "evaGxfADs6pSRb2LAv9IZf17Dt3juxGJ-PCt92wr-oA.8XEAtWcsUlHquT7mw3tRa9ATXfpwt0zC0FKWVwJ0aZw",
+      "dns01_txt": "fZRlBndPnBnwbUW-Lv8acvPtKO4OTEKi81DtUqop-MU",
+      "tlsalpn01_acme_identifier_hex": "04207d946506774f9c19f06d45be2eff1a72f3ed28ee0e4c42a2f350ed52aa29f8c5"
+    },
+    {
+      "account_key": "acme/keys/account-es256.pem",
+      "thumbprint": "ddalSksb408lI6wjGcblr8qvQfgetMSB8cjHmDDvxGM",
+      "token": "evaGxfADs6pSRb2LAv9IZf17Dt3juxGJ-PCt92wr-oA",
+      "key_authorization": "evaGxfADs6pSRb2LAv9IZf17Dt3juxGJ-PCt92wr-oA.ddalSksb408lI6wjGcblr8qvQfgetMSB8cjHmDDvxGM",
+      "dns01_txt": "TTqrvIPCw8BWBz_oOdCgS5Qqrjg8Pzbwj9G5NFD2T0Q",
+      "tlsalpn01_acme_identifier_hex": "04204d3aabbc83c2c3c056073fe839d0a04b942aae383c3f36f08fd1b93450f64f44"
+    }
+  ],
+  "generated_by": "gen/acme (golang.org/x/crypto/acme against an in-memory CA)",
+  "requests": [
+    {
+      "name": "new-account-rs256-eab",
+      "url": "https://acme.example/new-acct",
+      "file": "acme/requests/new-account-rs256-eab.json"
+    },
+    {
+      "name": "new-order-rs256-kid",
+      "url": "https://acme.example/new-order",
+      "file": "acme/requests/new-order-rs256-kid.json"
+    },
+    {
+      "name": "post-as-get-order-rs256-kid",
+      "url": "https://acme.example/order/1",
+      "file": "acme/requests/post-as-get-order-rs256-kid.json"
+    },
+    {
+      "name": "key-change-rs256",
+      "url": "https://acme.example/key-change",
+      "file": "acme/requests/key-change-rs256.json"
+    },
+    {
+      "name": "new-account-es256",
+      "url": "https://acme.example/new-acct",
+      "file": "acme/requests/new-account-es256.json"
+    },
+    {
+      "name": "revoke-cert-es256-certkey-jwk",
+      "url": "https://acme.example/revoke-cert",
+      "file": "acme/requests/revoke-cert-es256-certkey-jwk.json"
+    }
+  ]
+}

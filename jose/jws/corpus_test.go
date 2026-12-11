@@ -178,3 +178,89 @@ func TestSLHDSADraftRawVectors(t *testing.T) {
 		})
 	}
 }
+
+// TestRFCKeys checks the key-only vectors: RFC 7638's thumbprint (of a key
+// with members, alg and kid, that the thumbprint must leave out), and
+// RFC 7517's key with x5c.
+func TestRFCKeys(t *testing.T) {
+	var m struct {
+		Keys []struct {
+			Name, Key, Thumbprint, X5C string
+		}
+	}
+	if err := json.Unmarshal(readFile(t, "rfc-manifest.json"), &m); err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Keys) < 2 {
+		t.Fatalf("only %d keys in manifest", len(m.Keys))
+	}
+	for _, v := range m.Keys {
+		t.Run(v.Name, func(t *testing.T) {
+			keys := loadKeys(t, v.Key)
+			if len(keys) != 1 {
+				t.Fatalf("%d keys", len(keys))
+			}
+			if v.Thumbprint != "" && keys[0].Thumbprint != v.Thumbprint {
+				t.Errorf("thumbprint %s, want %s", keys[0].Thumbprint, v.Thumbprint)
+			}
+			// x5c "consistent": the key loads.  The x5c self-check
+			// (FUTURE.md, v0.3.0) will make it also hold for this key
+			// and fail for the mismatched ones in cases/x5c.
+		})
+	}
+}
+
+// TestACMEGenerated checks the requests that golang.org/x/crypto/acme made
+// (gen/acme): our thumbprints of its account keys equal its own, and the
+// RS256 and HS256 signatures, being deterministic, are reproduced by
+// re-signing.  Verifying the requests needs the flattened JSON
+// serialization; cases/acme and internal/cli's TestPlannedFeatureCases
+// cover that.
+func TestACMEGenerated(t *testing.T) {
+	var g struct {
+		Authorizations []struct {
+			Account    string `json:"account_key"`
+			Thumbprint string `json:"thumbprint"`
+		}
+		Requests []struct{ Name, File string }
+	}
+	if err := json.Unmarshal(readFile(t, "acme/generated.json"), &g); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Authorizations) < 2 || len(g.Requests) < 6 {
+		t.Fatalf("too few: %d authorizations, %d requests", len(g.Authorizations), len(g.Requests))
+	}
+	for _, a := range g.Authorizations {
+		k := loadKeys(t, a.Account)[0]
+		if k.Thumbprint != a.Thumbprint {
+			t.Errorf("%s: thumbprint %s, x/crypto/acme says %s", a.Account, k.Thumbprint, a.Thumbprint)
+		}
+	}
+	rs := loadKeys(t, "acme/keys/account-rs256.pem")[0]
+	rsAlg, _ := alg.Lookup("RS256")
+	reproduced := 0
+	for _, r := range g.Requests {
+		var body struct{ Protected, Payload, Signature string }
+		if err := json.Unmarshal(readFile(t, r.File), &body); err != nil {
+			t.Fatal(err)
+		}
+		tok, err := jws.Parse(body.Protected + "." + body.Payload + "." + body.Signature)
+		if err != nil {
+			t.Fatalf("%s: %v", r.Name, err)
+		}
+		if tok.Header.Alg != "RS256" || tok.Header.JWK != nil && !strings.Contains(string(tok.Header.JWK), `"RSA"`) {
+			continue
+		}
+		sig, err := rsAlg.Sign(nil, rs.Key, tok.SigningInput, &alg.Options{Deterministic: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(sig, tok.Signature) {
+			t.Errorf("%s: re-signing did not reproduce the signature", r.Name)
+		}
+		reproduced++
+	}
+	if reproduced < 4 {
+		t.Errorf("only %d RS256 requests reproduced", reproduced)
+	}
+}

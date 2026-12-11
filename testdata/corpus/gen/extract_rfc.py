@@ -63,7 +63,7 @@ def last_token(sec, dots=2):
 
 
 def first_jwk(sec):
-    i = sec.index('{"kty"')
+    i = re.search(r'\{\s*"kty"', sec).start()
     depth, j = 0, i
     while True:
         c = sec[j]
@@ -189,7 +189,24 @@ def main():
             expect='bad-signature', options={'signing_context': 'NATS jwt v2'}, source='RFC 9964 Appendix A.1',
             url=url + '#appendix-A.1', license='IETF-TLP-4.e-BSD', note='non-empty ML-DSA context must not verify')
 
-    write(f'{out}/rfc-manifest.json', {'generated_by': 'gen/extract_rfc.py', 'vectors': manifest})
+    # Keys without tokens: thumbprints, and a key whose x5c must agree with it.
+    keys = []
+    t = load(rfcdir, 7517)
+    jwk = first_jwk(section(t, 'Appendix B.  Example Use of "x5c" (X.509 Certificate Chain) Parameter', 'Appendix C.'))
+    write(f'{out}/rfc7517/b-x5c.pub.jwk', jwk)
+    keys.append({'name': 'rfc7517-b-x5c', 'key': 'rfc7517/b-x5c.pub.jwk', 'x5c': 'consistent',
+                 'source': 'RFC 7517 Appendix B', 'url': 'https://www.rfc-editor.org/rfc/rfc7517.html#appendix-B',
+                 'license': 'IETF-TLP-4.e-BSD',
+                 'note': 'the leaf certificate (expired 2018, SHA-1 signed) holds the same RSA key as n and e'})
+    t = load(rfcdir, 7638)
+    sec = section(t, '3.1.  Example JWK Thumbprint Computation', '3.2.')
+    write(f'{out}/rfc7638/s3.1-rsa.pub.jwk', first_jwk(sec))
+    keys.append({'name': 'rfc7638-s3.1', 'key': 'rfc7638/s3.1-rsa.pub.jwk',
+                 'thumbprint': re.search(r'^\s+([A-Za-z0-9_-]{43})\s*$', sec, re.M).group(1),
+                 'source': 'RFC 7638 Section 3.1', 'url': 'https://www.rfc-editor.org/rfc/rfc7638.html#section-3.1',
+                 'license': 'IETF-TLP-4.e-BSD'})
+
+    write(f'{out}/rfc-manifest.json', {'generated_by': 'gen/extract_rfc.py', 'vectors': manifest, 'keys': keys})
 
 
 if __name__ == '__main__':
