@@ -16,12 +16,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
 
 	"go.pennock.tech/jwt/jose/jwk"
@@ -43,7 +47,137 @@ type Fetcher struct {
 	Now       func() time.Time
 	// Log, if set, receives progress messages (for -v).
 	Log func(format string, args ...any)
+	// AddrFilter, if set, vets every host fetched from: IP literals and
+	// localhost names in each URL (redirects and jwks_uri included), and
+	// each address dialled directly.  When a proxy carries the request,
+	// the proxy resolves the name, so only the URL checks apply.  Use
+	// PublicAddr to keep a token from pointing the fetcher at the local
+	// machine or network.
+	AddrFilter func(netip.Addr) error
+	// resolveForTest, if set, stands in for DNS on filtered direct dials.
+	resolveForTest func(addr string) string
 }
+
+// PublicAddr refuses addresses that are not on the public internet:
+// loopback, private (RFC 1918, RFC 4193), link-local, shared (RFC 6598),
+// unspecified, multicast and other special-purpose ranges.
+func PublicAddr(a netip.Addr) error {
+	a = a.Unmap()
+	switch {
+	case !a.IsValid(), a.IsUnspecified(), a.IsLoopback(), a.IsPrivate(),
+		a.IsLinkLocalUnicast(), a.IsLinkLocalMulticast(), a.IsInterfaceLocalMulticast(),
+		a.IsMulticast(), !a.IsGlobalUnicast():
+	default:
+		special := false
+		for _, p := range specialPrefixes {
+			if p.Contains(a) {
+				special = true
+				break
+			}
+		}
+		if !special {
+			return nil
+		}
+	}
+	return fmt.Errorf("refusing non-public address %s", a)
+}
+
+// specialPrefixes are special-purpose ranges that the netip predicates
+// do not cover (RFC 6890 and successors).
+var specialPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("192.0.2.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("198.51.100.0/24"),
+	netip.MustParsePrefix("203.0.113.0/24"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("64:ff9b::/96"),
+	netip.MustParsePrefix("64:ff9b:1::/48"),
+	netip.MustParsePrefix("100::/64"),
+	netip.MustParsePrefix("2001::/23"),
+	netip.MustParsePrefix("2001:db8::/32"),
+	netip.MustParsePrefix("2002::/16"),
+	netip.MustParsePrefix("fec0::/10"),
+}
+
+// checkHost applies AddrFilter to a URL's host as written.
+func (f *Fetcher) checkHost(host string) error {
+	if f.AddrFilter == nil {
+		return nil
+	}
+	h := strings.ToLower(strings.TrimSuffix(host, "."))
+	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
+		return fmt.Errorf("refusing host %q: it is the local machine", host)
+	}
+	if a, err := netip.ParseAddr(strings.TrimPrefix(strings.TrimSuffix(host, "]"), "[")); err == nil {
+		return f.AddrFilter(a)
+	}
+	return nil
+}
+
+// filtered returns a copy of base whose direct connections are vetted
+// by AddrFilter after name resolution, so a public name resolving to a
+// private address is refused too.  Connections to a proxy are not vetted.
+func (f *Fetcher) filtered(base http.RoundTripper) http.RoundTripper {
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	bt, ok := base.(*http.Transport)
+	if !ok {
+		return failingTransport{errors.New("cannot vet addresses with this HTTP transport")}
+	}
+	t := bt.Clone()
+	// A fresh transport per client: do not leave idle connections behind.
+	t.DisableKeepAlives = true
+	var mu sync.Mutex
+	proxies := map[string]bool{}
+	if orig := t.Proxy; orig != nil {
+		t.Proxy = func(r *http.Request) (*url.URL, error) {
+			u, err := orig(r)
+			if u != nil {
+				port := u.Port()
+				if port == "" {
+					port = map[string]string{"http": "80", "https": "443", "socks5": "1080", "socks5h": "1080"}[u.Scheme]
+				}
+				mu.Lock()
+				proxies[net.JoinHostPort(u.Hostname(), port)] = true
+				mu.Unlock()
+			}
+			return u, err
+		}
+	}
+	direct := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second,
+		Control: func(_, address string, _ syscall.RawConn) error {
+			ap, err := netip.ParseAddrPort(address)
+			if err != nil {
+				return fmt.Errorf("refusing unparsed address %q", address)
+			}
+			return f.AddrFilter(ap.Addr())
+		}}
+	origDial := t.DialContext
+	t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		mu.Lock()
+		viaProxy := proxies[addr]
+		mu.Unlock()
+		if viaProxy {
+			if origDial != nil {
+				return origDial(ctx, network, addr)
+			}
+			return (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext(ctx, network, addr)
+		}
+		if f.resolveForTest != nil {
+			addr = f.resolveForTest(addr)
+		}
+		return direct.DialContext(ctx, network, addr)
+	}
+	return t
+}
+
+type failingTransport struct{ err error }
+
+func (t failingTransport) RoundTrip(*http.Request) (*http.Response, error) { return nil, t.err }
 
 func (f *Fetcher) logf(format string, args ...any) {
 	if f.Log != nil {
@@ -84,13 +218,16 @@ func (f *Fetcher) checkURL(u string) error {
 	if p.Host == "" {
 		return fmt.Errorf("URL %s has no host", shown)
 	}
-	return nil
+	return f.checkHost(p.Hostname())
 }
 
 func (f *Fetcher) client() *http.Client {
 	c := http.Client{Timeout: 30 * time.Second}
 	if f.Client != nil {
 		c = *f.Client
+	}
+	if f.AddrFilter != nil {
+		c.Transport = f.filtered(c.Transport)
 	}
 	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 5 {
