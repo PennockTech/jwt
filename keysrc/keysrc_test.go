@@ -2,8 +2,10 @@ package keysrc
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,8 +56,10 @@ func TestMetadataURLs(t *testing.T) {
 			t.Errorf("%s: got %v %v, want %v", in, got, err, want)
 		}
 	}
-	if _, err := metadataURLs("https://idp.example/?x=1"); err == nil {
-		t.Error("query accepted")
+	for _, bad := range []string{"https://idp.example/?x=1", "https://idp.example/?", "https://idp.example#", "https://idp.example/#x"} {
+		if _, err := metadataURLs(bad); err == nil {
+			t.Errorf("%s: query or fragment accepted", bad)
+		}
 	}
 }
 
@@ -188,6 +192,22 @@ func TestDiscover(t *testing.T) {
 	if err != nil || m.JWKSURI != base+"/tenant/jwks" || !strings.Contains(m.URL, "oauth-authorization-server") {
 		t.Fatalf("rfc8414: %+v %v", m, err)
 	}
+	// One trailing slash: refused by Discover (for a token's iss), adopted
+	// with the metadata's spelling by DiscoverGiven (for a typed issuer).
+	if _, err := f.Discover(ctx, base+"/", false); err == nil || !strings.Contains(err.Error(), "spelled differently") {
+		t.Errorf("Discover with trailing slash: %v", err)
+	}
+	m, err = f.DiscoverGiven(ctx, base+"/", false)
+	if err != nil || m.Issuer != base || m.Given != base+"/" || m.JWKSURI != base+"/jwks" {
+		t.Errorf("DiscoverGiven with trailing slash: %+v %v", m, err)
+	}
+	m, err = f.DiscoverGiven(ctx, base, false)
+	if err != nil || m.Given != "" {
+		t.Errorf("DiscoverGiven exact: %+v %v", m, err)
+	}
+	if _, err := f.DiscoverGiven(ctx, base+"/liar", false); err == nil || !strings.Contains(err.Error(), "does not match") {
+		t.Errorf("DiscoverGiven liar: %v", err)
+	}
 	for issuer, want := range map[string]string{
 		base + "/liar":     "does not match",
 		base + "/httpjwks": "refusing non-https",
@@ -197,6 +217,88 @@ func TestDiscover(t *testing.T) {
 		if _, err := f.Discover(ctx, issuer, false); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v, want %q", issuer, err, want)
 		}
+	}
+}
+
+func TestSameIssuer(t *testing.T) {
+	same := [][2]string{
+		{"https://idp.example", "https://idp.example/"},
+		{"https://idp.example/tenant", "https://idp.example/tenant/"},
+		{"https://idp.example", "HTTPS://IDP.Example"},
+		{"https://idp.example", "https://idp.example:443/"},
+		{"https://idp.example", "https://idp.example:/"},
+		{"http://idp.example", "http://idp.example:80"},
+		{"https://[::1]", "https://[::1]:443/"},
+	}
+	differ := [][2]string{
+		{"https://idp.example", "http://idp.example"},
+		{"https://idp.example", "https://idp.example:8443"},
+		{"http://idp.example", "http://idp.example:443"},
+		{"https://idp.example", "https://idp.example//"},
+		{"https://idp.example/tenant", "https://idp.example/Tenant"},
+		{"https://idp.example/a", "https://idp.example/a/../a"},
+		{"https://idp.example/a b", "https://idp.example/a%20b/x"},
+		{"https://idp.example/~a", "https://idp.example/%7Ea"},
+		{"https://idp.example", "https://idp.example/?"},
+		{"https://idp.example", "https://idp.example#"},
+		{"https://idp.example", "https://u@idp.example"},
+		{"https://bücher.example", "https://BÜCHER.example"},
+		{"https://idp.example", "idp.example"},
+		{"ftp://idp.example", "ftp://idp.example/"},
+	}
+	for _, c := range same {
+		if !SameIssuer(c[0], c[1]) || !SameIssuer(c[1], c[0]) {
+			t.Errorf("%q and %q: want same", c[0], c[1])
+		}
+	}
+	for _, c := range differ {
+		if SameIssuer(c[0], c[1]) || SameIssuer(c[1], c[0]) {
+			t.Errorf("%q and %q: want different", c[0], c[1])
+		}
+	}
+}
+
+func TestPublicAddr(t *testing.T) {
+	for _, a := range []string{"8.8.8.8", "1.1.1.1", "2606:4700:4700::1111", "::ffff:8.8.8.8"} {
+		if err := PublicAddr(netip.MustParseAddr(a)); err != nil {
+			t.Errorf("%s: %v", a, err)
+		}
+	}
+	for _, a := range []string{
+		"127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1",
+		"0.0.0.0", "0.1.2.3", "224.0.0.1", "255.255.255.255", "198.18.0.1", "192.0.2.1",
+		"::1", "::", "fd00::1", "fe80::1", "fec0::1", "ff02::1", "::ffff:127.0.0.1", "::ffff:10.0.0.1",
+		"64:ff9b::a00:1", "2002:a00:1::", "2001:db8::1",
+	} {
+		if err := PublicAddr(netip.MustParseAddr(a)); err == nil {
+			t.Errorf("%s: accepted", a)
+		}
+	}
+}
+
+// TestAddrFilter checks that URL hosts are vetted as written, and that a
+// name is vetted again once resolved.
+func TestAddrFilter(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"keys":[]}`))
+	}))
+	defer srv.Close()
+	ctx := context.Background()
+	f := &Fetcher{Client: srv.Client(), AddrFilter: PublicAddr}
+	for _, u := range []string{srv.URL + "/jwks", "https://localhost/jwks", "https://a.localhost./jwks", "https://[::1]/jwks", "https://169.254.169.254/"} {
+		if _, err := f.Get(ctx, u, true); err == nil || !strings.Contains(err.Error(), "refusing") {
+			t.Errorf("%s: %v", u, err)
+		}
+	}
+	// A name that resolves to loopback is refused at dial time.
+	_, port, _ := net.SplitHostPort(strings.TrimPrefix(srv.URL, "https://"))
+	f.resolveForTest = func(string) string { return "127.0.0.1:" + port }
+	if _, err := f.Get(ctx, "https://public.example:"+port+"/jwks", true); err == nil || !strings.Contains(err.Error(), "refusing non-public") {
+		t.Errorf("resolved to loopback: %v", err)
+	}
+	f.AddrFilter = nil
+	if _, err := f.Get(ctx, srv.URL+"/jwks", true); err != nil {
+		t.Errorf("unfiltered: %v", err)
 	}
 }
 

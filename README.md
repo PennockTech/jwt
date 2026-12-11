@@ -235,8 +235,8 @@ failed?), and `--extract` finds the tokens in any text.
 | `--key FILE` | A JWK, a JWK Set, PEM (public key, private key or certificate) or DER. |
 | `--secret-file FILE`, `--secret-env VAR` | An HMAC secret. Add `--secret-encoding base64\|base64url\|hex` if it is encoded. |
 | `--jwks URL\|FILE` | A JWK Set. |
-| `--issuer URL` | OpenID Connect Discovery, with RFC 8414 as a fallback. The metadata's `issuer` must equal the URL exactly, and the token's `iss` must match it. |
-| `--issuer-from-token` | Discovery driven by the token's own `iss`. This shows only that the issuer named in the token signed it: a good signature exits 8, not 0, unless `--iss` pins the issuer; then a token naming another issuer is refused before anything is fetched. |
+| `--issuer URL` | OpenID Connect Discovery, with RFC 8414 as a fallback. The metadata's `issuer` must be the URL given, and the token's `iss` must match the metadata's `issuer` exactly. Spellings that fetch the same metadata (a trailing `/`, the case of the scheme or host, a default port) are accepted with a note on stderr, and the metadata's spelling is the one used; any other difference is refused. |
+| `--issuer-from-token` | Discovery driven by the token's own `iss`, which must equal the metadata's `issuer` exactly, with no respelling. This shows only that the issuer named in the token signed it: a good signature exits 8, not 0, unless `--iss` pins the issuer; then a token naming another issuer is refused before anything is fetched. Unpinned, the token chooses the host, so loopback, private, link-local and other non-public addresses are refused, both as written in each URL (redirects and `jwks_uri` included) and once a name resolves (behind a proxy, only as written); `--allow-private-hosts` allows them. |
 | `--ca FILE` | Trust anchors (PEM) for the token's `x5c` chain: the chain must lead to one, at the token time, and the leaf certificate's key verifies. `--ca-name NAME` requires the leaf to be for a DNS name, IP address, URI (a SPIFFE ID, say) or email address. `x5t` and `x5t#S256` must match the leaf. |
 | *(nothing)* | Works for NATS JWTs only (see [NATS](#nats)). |
 

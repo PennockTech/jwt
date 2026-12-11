@@ -473,6 +473,7 @@ _jwt_verify() {
     '(- *)--help[show usage]' \
     '*--alg=[accept only this ALG]:algorithm: _jwt_type_algorithms 1 '\'','\''' \
     '(--allow-none)--allow-none[accept unsigned tokens]' \
+    '(--allow-private-hosts)--allow-private-hosts[let --issuer-from-token fetch from loopback, private and link-local hosts]' \
     '(--allow-weak-crypto)--allow-weak-crypto[accept keys below the minimum strength]' \
     '(--at)--at=[judge times as at TIME, not now: was the token valid then?]:time\: RFC 3339, epoch seconds, or a duration from now such as -2h: _jwt_type_times' \
     '*--aud=[require aud to contain AUD]:audience (aud): _jwt_type_audiences' \

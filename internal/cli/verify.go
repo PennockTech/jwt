@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/x509"
 	"fmt"
+	"go.pennock.tech/jwt/keysrc"
 	"maps"
 	"slices"
 	"strings"
@@ -149,6 +150,7 @@ func runVerify(env *Env, args []string) int {
 		in.check(fs, true, remote),
 		d.check(fs, true, quiet),
 		ko.check(fs),
+		noEffect(fs, "allow-private-hosts", !ro.issuerFromToken || co.iss != "", "it is for hosts chosen by --issuer-from-token, unpinned by --iss"),
 		noEffect(fs, "no-cache", !remote, "only key sets fetched by --jwks URL, --issuer or --issuer-from-token are cached"),
 		d.resolve(env),
 	)
@@ -177,6 +179,11 @@ func runVerify(env *Env, args []string) int {
 			byIssuer: map[string][]*remoteSet{},
 			env:      env,
 		},
+	}
+	if ro.issuerFromToken && !ro.allowPrivate {
+		tf := *vr.ring.f
+		tf.AddrFilter = keysrc.PublicAddr
+		vr.ring.tf = &tf
 	}
 	if vr.pol, err = po.policy(); err != nil {
 		return fs.failf(ExitUsage, "%v", err)
