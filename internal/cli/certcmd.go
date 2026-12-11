@@ -173,7 +173,9 @@ func findCerts(data []byte) ([]certGroup, []string, error) {
 		}
 		return []certGroup{{label: "x5c", certs: certs, chain: true}}, nil, nil
 	}
-	c, err := x509.ParseCertificate(text)
+	// DER is binary: the last byte of its signature can be any value,
+	// including one TrimSpace would strip, so parse the bytes as read.
+	c, err := x509.ParseCertificate(data)
 	if err != nil {
 		return nil, nil, fmt.Errorf("not PEM, a DER certificate, a JWK, a JWK Set or a token")
 	}

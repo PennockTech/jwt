@@ -63,7 +63,8 @@ func ParseKeyData(data []byte, source string) (keys []*Key, notes []string, err 
 		}
 		return keys, notes, nil
 	}
-	k, err := parseDER(trimmed)
+	// DER is binary and can end in a byte TrimSpace would strip.
+	k, err := parseDER(data)
 	if err != nil {
 		return nil, nil, fmt.Errorf("unrecognized key format (not JWK, JWKS, PEM, or DER): %w", opaque(err))
 	}
