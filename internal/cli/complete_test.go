@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -10,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"go.pennock.tech/jwt/internal/safetext"
 	"go.pennock.tech/jwt/jose/alg"
@@ -313,7 +315,12 @@ func completionDir(t *testing.T) string {
 // descriptions or trailing slashes (so https:// reads as https:).
 func captureLines(t *testing.T, dir string, cmd ...string) []string {
 	t.Helper()
-	c := exec.Command(cmd[0], cmd[1:]...)
+	// The capture scripts give up after 30 seconds themselves; this is
+	// for a shell that hangs before they can.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	c := exec.CommandContext(ctx, cmd[0], cmd[1:]...)
+	c.WaitDelay = 5 * time.Second
 	c.Dir = dir
 	c.Env = append(os.Environ(), "HOME="+dir, "ZDOTDIR="+dir, "HOMEVAR=1")
 	out, err := c.CombinedOutput()

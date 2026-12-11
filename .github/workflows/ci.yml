@@ -32,6 +32,11 @@ jobs:
       - name: Install zsh (shell completion tests)
         if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends zsh
+      - name: Shell versions (shell completion tests)
+        if: runner.os != 'Windows'
+        run: |
+          command -v zsh && zsh -fc 'print -r -- "zsh $ZSH_VERSION ($MACHTYPE-$OSTYPE)"'
+          command -v bash && bash --version | head -n 1
       - name: Go vet
         run: go vet ./...
       - name: Go test

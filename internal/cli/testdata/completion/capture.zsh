@@ -7,61 +7,45 @@
 # The technique is that of zsh-capture-completion (Valodim).
 
 emulate -L zsh
+# CAPTURE_XTRACE=1 traces this script on stderr, with times.
+if [[ -n $CAPTURE_XTRACE ]]; then
+  PS4='+%D{%H:%M:%S.%.} %N:%i> '
+  setopt xtrace
+fi
 zmodload zsh/zpty || exit 2
 script=$1 line=$2
 
+# The setup is a file that the shell under test sources, so that little
+# passes through the pty before that shell reads it: on macOS a pty's
+# buffers hold about 1KB, and a longer write blocks while the shell
+# blocks writing output that nobody is reading yet.
+export CAPTURE_SCRIPT=$script
 zpty z zsh -f -i
-zpty -w z 'PROMPT= RPROMPT= PS2=; unset zle_bracketed_paste'
-if [[ -d $script ]]; then
-  zpty -w z "fpath=(${(q)script} \$fpath)"
-  zpty -w z 'autoload -Uz compinit && compinit -u -D'
-else
-  zpty -w z 'autoload -Uz compinit && compinit -u -D'
-  zpty -w z "source ${(q)script}"
-fi
-zpty -w z 'bindkey "^I" complete-word'
-zpty -w z 'null-line() { echo -n $'"'"'\0'"'"' }'
-zpty -w z 'compprefuncs=( null-line )'
-zpty -w z 'comppostfuncs=( null-line exit )'
-zpty -w z "zstyle ':completion:*' list-grouped false"
-zpty -w z "zstyle ':completion:*' insert-tab false"
-zpty -w z "zstyle ':completion:*' list-separator ''"
-zpty -w z "zstyle ':completion:*' format '%d'"
-zpty -w z 'zmodload zsh/zutil'
-zpty -w z 'compadd() {
-  if [[ ${@[1,(i)(-|--)]} == *-(O|A|D)\ * ]]; then
-    builtin compadd "$@"
-    return $?
-  fi
-  local -a __hits __dscr __x __X
-  zparseopts -E -a __x x:
-  zparseopts -E -a __X X:
-  (( $#__x )) && print -r -- "#x $__x[2]"
-  (( $#__X )) && print -r -- "#X $__X[2]"
-  builtin compadd -A __hits "$@"
-  local ret=$?
-  zparseopts -E -a __dscr d:
-  if (( $#__dscr )); then __dscr=( "${(@P)${__dscr[2]}}" ); fi
-  local h d dscr
-  for h in "${__hits[@]}"; do
-    dscr=
-    for d in "${__dscr[@]}"; do
-      if [[ $d == "$h" || $d == "$h "* ]]; then
-        d=${d#"$h"}
-        d=${${d##[[:space:]]#}%%[[:space:]]#}
-        [[ -n $d ]] && dscr=" -- $d"
-        break
-      fi
-    done
-    print -r -- "$IPREFIX$h$dscr"
-  done
-  builtin compadd "$@"
-  return ret
-}'
+zpty -w z "source ${(q)${0:A:h}}/setup.zsh"
 zpty -w z "$line"$'\t'
 
-local out
-out=$(while zpty -r z; do :; done)
+# Read until the second NUL (the comppostfuncs one), then delete the pty.
+# The inner shell does not exit by itself: macOS discards what a pty's
+# child wrote but its parent has not read once the child exits, and
+# zpty -r need not stop at the end of output there.  Give up after
+# $CAPTURE_TIMEOUT seconds (30 by default), showing what came.
+zmodload zsh/zselect
+local out chunk
+integer limit=${CAPTURE_TIMEOUT:-30}
+integer deadline=$(( SECONDS + limit ))
+while [[ $out != *$'\0'*$'\0'* ]]; do
+  if zpty -r -t z chunk; then
+    out+=$chunk
+  elif (( SECONDS > deadline )); then
+    print -r -u2 -- "capture.zsh: zsh $ZSH_VERSION: no completion after $limit seconds; output was:"
+    print -r -u2 -- "${(V)out[-2000,-1]}"
+    zpty -d z
+    exit 3
+  else
+    zselect -t 2 # 20ms
+  fi
+done
+zpty -d z
 local -a parts
 parts=("${(@ps:\0:)out}")
 (( $#parts >= 3 )) || exit 2
