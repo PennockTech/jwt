@@ -3,7 +3,7 @@
   "dataLicense": "CC0-1.0",
   "SPDXID": "SPDXRef-DOCUMENT",
   "name": "jwt-v0.3.0",
-  "documentNamespace": "https://go.pennock.tech/jwt/spdx/jwt-v0.3.0-47015b82-92aa-57db-84ad-abea7781296c",
+  "documentNamespace": "https://go.pennock.tech/jwt/spdx/jwt-v0.3.0-5ef94da3-2ec8-545f-a908-110806a08f96",
   "creationInfo": {
     "created": "2026-12-11T15:09:15Z",
     "creators": [
@@ -26,7 +26,7 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "comment": "Go package go.pennock.tech/jwt/cmd/jwt, built by go1.27.5-X:runtimesecret from module go.pennock.tech/jwt. Build settings: -trimpath=true CGO_ENABLED=0 GOARCH=amd64 GOEXPERIMENT=runtimesecret GOOS=linux vcs=git vcs.revision=11c6ad994cdc5918cf26f037325b4cd2955031c2 vcs.time=2026-12-11T15:09:15Z vcs.modified=false",
+      "comment": "Go package go.pennock.tech/jwt/cmd/jwt, built by go1.27.5-X:runtimesecret from module go.pennock.tech/jwt. Build settings: -tags=netgo,osusergo -trimpath=true CGO_ENABLED=0 GOARCH=amd64 GOEXPERIMENT=runtimesecret GOOS=linux vcs=git vcs.revision=11c6ad994cdc5918cf26f037325b4cd2955031c2 vcs.time=2026-12-11T15:09:15Z vcs.modified=false",
       "externalRefs": [
         {
           "referenceCategory": "PACKAGE-MANAGER",
@@ -45,6 +45,7 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "NOASSERTION",
       "copyrightText": "NOASSERTION",
+      "comment": "Module hash (go.sum): h1:AAAA=",
       "externalRefs": [
         {
           "referenceCategory": "PACKAGE-MANAGER",
@@ -63,6 +64,7 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "BSD-3-Clause",
       "copyrightText": "NOASSERTION",
+      "comment": "Module hash (go.sum): h1:O64F26HEqNhznd/hrC5KZXVKYuKM2rx4deZDTc4ihQA=",
       "externalRefs": [
         {
           "referenceCategory": "PACKAGE-MANAGER",
@@ -81,7 +83,7 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "NOASSERTION",
       "copyrightText": "NOASSERTION",
-      "comment": "Replaces github.com/nats-io/nkeys@v0.5.1.",
+      "comment": "Replaces github.com/nats-io/nkeys@v0.5.1. Module hash (go.sum): h1:new=",
       "externalRefs": [
         {
           "referenceCategory": "PACKAGE-MANAGER",

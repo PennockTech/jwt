@@ -436,8 +436,12 @@ jwt version --json | jq -e '.schema == 2 and .features.memory_erasure'
 software bill of materials for the binary (CycloneDX 1.6 or SPDX 2.3, as
 JSON), from what the Go toolchain recorded in it: the modules linked in
 with their licenses, the standard library, the build settings and the
-binary's SHA-256. A binary always gives the same document. Each release
-also has these as files; see [Install](#install).
+binary's SHA-256. SPDX has every build setting, the VCS details and each
+module's go.sum hash, in comments. CycloneDX has only what the CycloneDX
+property taxonomy names (`cdx:gomod`: `GOOS`, `GOARCH`, `CGO_ENABLED`, the
+Go version and build tags), and the commit time as the document's time. A
+binary always gives the same document. Each release also has these as
+files; see [Install](#install).
 
 `jwt help skill` prints an [Agent Skill](https://agentskills.io) (`SKILL.md`)
 that teaches an AI agent to use `jwt` safely: judge by the exit code, never

@@ -34,6 +34,7 @@ func info() *debug.BuildInfo {
 			{Path: "golang.org/x/sys", Version: "v0.47.0", Replace: &debug.Module{Path: "../sys"}},
 		},
 		Settings: []debug.BuildSetting{
+			{Key: "-tags", Value: "netgo,osusergo"},
 			{Key: "-trimpath", Value: "true"},
 			{Key: "CGO_ENABLED", Value: "0"},
 			{Key: "GOARCH", Value: "amd64"},
@@ -97,7 +98,11 @@ func TestDeterministic(t *testing.T) {
 			t.Errorf("%s: no identifier matching %s", f.Name, id)
 		}
 		other := info()
-		other.Settings[1].Value = "1"
+		for i, s := range other.Settings {
+			if s.Key == "CGO_ENABLED" {
+				other.Settings[i].Value = "1"
+			}
+		}
 		c := write(t, Binary{Info: other, SHA256: digest}, f.Name)
 		if id.Find(a) == nil || bytes.Equal(id.Find(a), id.Find(c)) {
 			t.Errorf("%s: a different build has the same identifier", f.Name)
@@ -124,6 +129,36 @@ func TestNoVCS(t *testing.T) {
 	for _, want := range []string{`"created": "2026-12-25T01:02:03Z"`, `"name": "jwt",`, `"Tool: jwt"`} {
 		if !bytes.Contains(spdx, []byte(want)) {
 			t.Errorf("spdx: no %s:\n%s", want, spdx)
+		}
+	}
+}
+
+// TestCycloneDXProperties: only names the CycloneDX property taxonomy
+// registers, and the build settings that have one.
+func TestCycloneDXProperties(t *testing.T) {
+	var bom cdxBOM
+	if err := json.Unmarshal(write(t, Binary{Info: info()}, CycloneDX), &bom); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, p := range bom.Metadata.Component.Properties {
+		got = append(got, p.Name+"="+p.Value)
+	}
+	want := []string{
+		"cdx:gomod:binary:name=jwt",
+		"cdx:gomod:build:env:CGO_ENABLED=0",
+		"cdx:gomod:build:env:GOARCH=amd64",
+		"cdx:gomod:build:env:GOOS=linux",
+		"cdx:gomod:build:env:GOVERSION=go1.27.5-X:runtimesecret",
+		"cdx:gomod:build:tag=netgo",
+		"cdx:gomod:build:tag=osusergo",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("properties:\n got %q\nwant %q", got, want)
+	}
+	for _, c := range bom.Components {
+		if len(c.Properties) > 0 {
+			t.Errorf("%s: properties %v", c.Name, c.Properties)
 		}
 	}
 }

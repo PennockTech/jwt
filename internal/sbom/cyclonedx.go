@@ -3,6 +3,7 @@ package sbom
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"strings"
 )
 
 // CycloneDX 1.6: https://cyclonedx.org/docs/1.6/json/
@@ -87,14 +88,7 @@ func (m *model) cycloneDX() ([]byte, error) {
 	if m.sha256 != "" {
 		main.Hashes = []cdxHash{{"SHA-256", m.sha256}}
 	}
-	// The names of these properties are this package's own: Go's build
-	// setting keys, as "go version -m" prints them, after "golang:build:".
-	main.Properties = append(main.Properties,
-		cdxProperty{"golang:package", m.pkg},
-		cdxProperty{"golang:toolchain", m.toolchain})
-	for _, s := range m.settings {
-		main.Properties = append(main.Properties, cdxProperty{"golang:build:" + s.Key, s.Value})
-	}
+	main.Properties = gomodProperties(m)
 	bom := cdxBOM{
 		Schema:      "http://cyclonedx.org/schema/bom-1.6.schema.json",
 		BOMFormat:   "CycloneDX",
@@ -114,19 +108,34 @@ func (m *model) cycloneDX() ([]byte, error) {
 			CPE:      d.cpe,
 			PURL:     d.purl,
 		}
-		if d.sum != "" {
-			// Not a hash of a file, so not in hashes: the go.sum hash of
-			// the module's files.
-			c.Properties = append(c.Properties, cdxProperty{"golang:module:sum", d.sum})
-		}
-		if d.replace != "" {
-			c.Properties = append(c.Properties, cdxProperty{"golang:module:replaces", d.replace})
-		}
 		bom.Components = append(bom.Components, c)
 		top.DependsOn = append(top.DependsOn, c.BOMRef)
 	}
 	bom.Dependencies = []cdxDependency{top}
 	return withID(&bom, func(id string) { bom.SerialNumber = "urn:uuid:" + id })
+}
+
+// gomodProperties are the properties of the program that the CycloneDX
+// property taxonomy registers for Go (cdx:gomod), from its build
+// settings.  The other settings have no registered names, so they are
+// left out; the SPDX document has them all.
+func gomodProperties(m *model) []cdxProperty {
+	ps := []cdxProperty{{"cdx:gomod:binary:name", m.name}}
+	var tags []cdxProperty
+	for _, s := range m.settings {
+		switch s.Key {
+		case "CGO_ENABLED", "GOARCH", "GOOS":
+			ps = append(ps, cdxProperty{"cdx:gomod:build:env:" + s.Key, s.Value})
+		case "-tags":
+			for t := range strings.SplitSeq(s.Value, ",") {
+				if t != "" {
+					tags = append(tags, cdxProperty{"cdx:gomod:build:tag", t})
+				}
+			}
+		}
+	}
+	ps = append(ps, cdxProperty{"cdx:gomod:build:env:GOVERSION", m.toolchain})
+	return append(ps, tags...)
 }
 
 // withID marshals v once without its identifier, sets the identifier to

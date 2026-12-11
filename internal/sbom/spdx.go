@@ -131,9 +131,15 @@ func (m *model) spdx() ([]byte, error) {
 	}
 	for _, d := range m.deps {
 		p := pkg(d, d.path, "LIBRARY")
+		var notes []string
 		if d.replace != "" {
-			p.Comment = "Replaces " + d.replace + "."
+			notes = append(notes, "Replaces "+d.replace+".")
 		}
+		if d.sum != "" {
+			// Not a checksum of a file, so not in checksums.
+			notes = append(notes, "Module hash (go.sum): "+d.sum) // no full stop after base64
+		}
+		p.Comment = strings.Join(notes, " ")
 		doc.Packages = append(doc.Packages, p)
 		doc.Relationships = append(doc.Relationships, spdxRel{main.SPDXID, "DEPENDS_ON", p.SPDXID})
 	}

@@ -2,7 +2,7 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:bed3db16-fa6b-556c-9c2e-afb256dd107a",
+  "serialNumber": "urn:uuid:e26fe36c-b9de-5120-891c-b092204f83bc",
   "version": 1,
   "metadata": {
     "timestamp": "2026-12-11T15:09:15Z",
@@ -27,48 +27,32 @@
       "purl": "pkg:golang/go.pennock.tech/jwt@v0.3.0",
       "properties": [
         {
-          "name": "golang:package",
-          "value": "go.pennock.tech/jwt/cmd/jwt"
+          "name": "cdx:gomod:binary:name",
+          "value": "jwt"
         },
         {
-          "name": "golang:toolchain",
-          "value": "go1.27.5-X:runtimesecret"
-        },
-        {
-          "name": "golang:build:-trimpath",
-          "value": "true"
-        },
-        {
-          "name": "golang:build:CGO_ENABLED",
+          "name": "cdx:gomod:build:env:CGO_ENABLED",
           "value": "0"
         },
         {
-          "name": "golang:build:GOARCH",
+          "name": "cdx:gomod:build:env:GOARCH",
           "value": "amd64"
         },
         {
-          "name": "golang:build:GOEXPERIMENT",
-          "value": "runtimesecret"
-        },
-        {
-          "name": "golang:build:GOOS",
+          "name": "cdx:gomod:build:env:GOOS",
           "value": "linux"
         },
         {
-          "name": "golang:build:vcs",
-          "value": "git"
+          "name": "cdx:gomod:build:env:GOVERSION",
+          "value": "go1.27.5-X:runtimesecret"
         },
         {
-          "name": "golang:build:vcs.revision",
-          "value": "11c6ad994cdc5918cf26f037325b4cd2955031c2"
+          "name": "cdx:gomod:build:tag",
+          "value": "netgo"
         },
         {
-          "name": "golang:build:vcs.time",
-          "value": "2026-12-11T15:09:15Z"
-        },
-        {
-          "name": "golang:build:vcs.modified",
-          "value": "false"
+          "name": "cdx:gomod:build:tag",
+          "value": "osusergo"
         }
       ]
     }
@@ -79,13 +63,7 @@
       "bom-ref": "pkg:golang/github.com/BurntSushi/toml@v1.0.0%2Bincompatible",
       "name": "github.com/BurntSushi/toml",
       "version": "v1.0.0+incompatible",
-      "purl": "pkg:golang/github.com/BurntSushi/toml@v1.0.0%2Bincompatible",
-      "properties": [
-        {
-          "name": "golang:module:sum",
-          "value": "h1:AAAA="
-        }
-      ]
+      "purl": "pkg:golang/github.com/BurntSushi/toml@v1.0.0%2Bincompatible"
     },
     {
       "type": "library",
@@ -99,41 +77,19 @@
           }
         }
       ],
-      "purl": "pkg:golang/github.com/cloudflare/circl@v1.6.5",
-      "properties": [
-        {
-          "name": "golang:module:sum",
-          "value": "h1:O64F26HEqNhznd/hrC5KZXVKYuKM2rx4deZDTc4ihQA="
-        }
-      ]
+      "purl": "pkg:golang/github.com/cloudflare/circl@v1.6.5"
     },
     {
       "type": "library",
       "bom-ref": "pkg:golang/github.com/example/nkeys@v0.5.2",
       "name": "github.com/example/nkeys",
       "version": "v0.5.2",
-      "purl": "pkg:golang/github.com/example/nkeys@v0.5.2",
-      "properties": [
-        {
-          "name": "golang:module:sum",
-          "value": "h1:new="
-        },
-        {
-          "name": "golang:module:replaces",
-          "value": "github.com/nats-io/nkeys@v0.5.1"
-        }
-      ]
+      "purl": "pkg:golang/github.com/example/nkeys@v0.5.2"
     },
     {
       "type": "library",
       "bom-ref": "golang-module:../sys",
-      "name": "../sys",
-      "properties": [
-        {
-          "name": "golang:module:replaces",
-          "value": "golang.org/x/sys@v0.47.0"
-        }
-      ]
+      "name": "../sys"
     },
     {
       "type": "library",
