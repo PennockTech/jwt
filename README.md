@@ -67,7 +67,7 @@ Release binaries erase secrets from memory after use, on Linux. A plain
 ### Shell completion
 
 `jwt completion zsh` and `jwt completion bash` write completion scripts.
-Each script is generated with every command, option and value list in it,
+Each script is generated containing every command, option and value list,
 so pressing TAB never runs `jwt`: nothing on the command line reaches
 another process, and completion never touches the network.
 
