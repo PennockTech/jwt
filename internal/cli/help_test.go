@@ -42,7 +42,7 @@ func TestHelp(t *testing.T) {
 		want string
 	}{
 		{[]string{"-h"}, ExitOK, "jwt help TOPIC"},
-		{[]string{"help"}, ExitOK, "topics, exit-codes, input, secrets, skill"},
+		{[]string{"help"}, ExitOK, "topics, algorithms, exit-codes, input, secrets, skill"},
 		{[]string{"help", "topics"}, ExitOK, "exit-codes   what each exit status means"},
 		{[]string{"help", "exit-codes"}, ExitOK, "    8  The signature verified"},
 		{[]string{"help", "input"}, ExitOK, "--creds FILE"},

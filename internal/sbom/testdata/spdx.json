@@ -1,0 +1,161 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "jwt-v0.3.0",
+  "documentNamespace": "https://go.pennock.tech/jwt/spdx/jwt-v0.3.0-47015b82-92aa-57db-84ad-abea7781296c",
+  "creationInfo": {
+    "created": "2026-12-11T15:09:15Z",
+    "creators": [
+      "Tool: jwt-v0.3.0"
+    ]
+  },
+  "packages": [
+    {
+      "SPDXID": "SPDXRef-Package-jwt",
+      "name": "jwt",
+      "versionInfo": "v0.3.0",
+      "downloadLocation": "https://proxy.golang.org/go.pennock.tech/jwt/@v/v0.3.0.zip",
+      "filesAnalyzed": false,
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "abababababababababababababababababababababababababababababababab"
+        }
+      ],
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "comment": "Go package go.pennock.tech/jwt/cmd/jwt, built by go1.27.5-X:runtimesecret from module go.pennock.tech/jwt. Build settings: -trimpath=true CGO_ENABLED=0 GOARCH=amd64 GOEXPERIMENT=runtimesecret GOOS=linux vcs=git vcs.revision=11c6ad994cdc5918cf26f037325b4cd2955031c2 vcs.time=2026-12-11T15:09:15Z vcs.modified=false",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:golang/go.pennock.tech/jwt@v0.3.0"
+        }
+      ],
+      "primaryPackagePurpose": "APPLICATION"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-github.com-BurntSushi-toml",
+      "name": "github.com/BurntSushi/toml",
+      "versionInfo": "v1.0.0+incompatible",
+      "downloadLocation": "https://proxy.golang.org/github.com/!burnt!sushi/toml/@v/v1.0.0+incompatible.zip",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:golang/github.com/BurntSushi/toml@v1.0.0%2Bincompatible"
+        }
+      ],
+      "primaryPackagePurpose": "LIBRARY"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-github.com-cloudflare-circl",
+      "name": "github.com/cloudflare/circl",
+      "versionInfo": "v1.6.5",
+      "downloadLocation": "https://proxy.golang.org/github.com/cloudflare/circl/@v/v1.6.5.zip",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "BSD-3-Clause",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:golang/github.com/cloudflare/circl@v1.6.5"
+        }
+      ],
+      "primaryPackagePurpose": "LIBRARY"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-github.com-example-nkeys",
+      "name": "github.com/example/nkeys",
+      "versionInfo": "v0.5.2",
+      "downloadLocation": "https://proxy.golang.org/github.com/example/nkeys/@v/v0.5.2.zip",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "comment": "Replaces github.com/nats-io/nkeys@v0.5.1.",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:golang/github.com/example/nkeys@v0.5.2"
+        }
+      ],
+      "primaryPackagePurpose": "LIBRARY"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-..-sys",
+      "name": "../sys",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "comment": "Replaces golang.org/x/sys@v0.47.0.",
+      "primaryPackagePurpose": "LIBRARY"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-stdlib",
+      "name": "stdlib",
+      "versionInfo": "go1.27.5",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "BSD-3-Clause",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:golang/stdlib@1.27.5"
+        },
+        {
+          "referenceCategory": "SECURITY",
+          "referenceType": "cpe23Type",
+          "referenceLocator": "cpe:2.3:a:golang:go:1.27.5:*:*:*:*:*:*:*"
+        }
+      ],
+      "primaryPackagePurpose": "LIBRARY"
+    }
+  ],
+  "relationships": [
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-jwt"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-jwt",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-github.com-BurntSushi-toml"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-jwt",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-github.com-cloudflare-circl"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-jwt",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-github.com-example-nkeys"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-jwt",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-..-sys"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-jwt",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-stdlib"
+    }
+  ]
+}

@@ -9,7 +9,8 @@ name: Release
 #   build       read-only: runs the tests and the build, which execute the
 #               repository's code and its dependencies.
 #   provenance  may mint an OIDC token and store attestations: signs SLSA
-#               build provenance for the archives.  Runs no repository code.
+#               build provenance for the archives and SBOMs.  Runs no
+#               repository code.
 #   draft       may write releases: creates the draft from the archives.
 #               Runs no repository code.
 
@@ -85,7 +86,21 @@ jobs:
             jq -e --arg tag "$TAG" '.version == $tag and .features.memory_erasure and (.vcs.modified | not)'
           mkdir release
           mv dist/*.tar.gz dist/*.zip release/
-          (cd release && sha256sum -- *.tar.gz *.zip > SHA256SUMS)
+          # An SBOM of each binary, in each format, from the build information
+          # in the binary: the document "jwt version --sbom" prints, which the
+          # linux/amd64 binary shows.
+          for dir in dist/jwt_*/; do
+            dir="${dir%/}"
+            name="$(basename "$dir")"
+            exe="$dir/jwt"
+            [ -f "$exe" ] || exe="$dir/jwt.exe"
+            go run ./internal/cmd/sbom cyclonedx "$exe" > "release/$name.cdx.json"
+            go run ./internal/cmd/sbom spdx "$exe" > "release/$name.spdx.json"
+          done
+          linux="jwt_${TAG#v}_linux_amd64"
+          "dist/$linux/jwt" version --sbom cyclonedx | cmp - "release/$linux.cdx.json"
+          "dist/$linux/jwt" version --sbom spdx | cmp - "release/$linux.spdx.json"
+          (cd release && sha256sum -- *.tar.gz *.zip *.cdx.json *.spdx.json > SHA256SUMS)
           cat release/SHA256SUMS
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -160,4 +175,5 @@ jobs:
         run: |
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
             --title "$TAG" --generate-notes \
-            release/*.tar.gz release/*.zip release/SHA256SUMS release/*.sigstore.json
+            release/*.tar.gz release/*.zip release/*.cdx.json release/*.spdx.json \
+            release/SHA256SUMS release/*.sigstore.json

@@ -85,7 +85,7 @@ _jwt_type_hashes() {
 _jwt_type_help_topics() {
   if (( CURRENT == 2 )); then
     _jwt_commands
-    local -a topics=('topics:this list' 'exit-codes:what each exit status means' 'input:ways to give jwt a token' 'secrets:how secrets are read, kept out of output, and erased' 'skill:an Agent Skill (SKILL.md) for AI agents that use jwt')
+    local -a topics=('topics:this list' 'algorithms:the algorithms jwt signs and verifies, and nkey algorithms' 'exit-codes:what each exit status means' 'input:ways to give jwt a token' 'secrets:how secrets are read, kept out of output, and erased' 'skill:an Agent Skill (SKILL.md) for AI agents that use jwt')
     _describe -t help-topics 'help topic' topics
   else
     case $words[2] in
@@ -325,7 +325,7 @@ _jwt_commands() {
     'base64url:base64url (or base64/PEM) encode and decode'
     'b64u:the same as base64url'
     'completion:completion zsh|bash\: write a shell completion script'
-    'version:show version and features (--json for tools)'
+    'version:show the version (--json for tools, --sbom for an SBOM)'
     'help:help [COMMAND|TOPIC]\: a command'\''s options, or a topic (jwt help topics)'
   )
   _describe -t commands 'jwt command' cmds
@@ -433,6 +433,8 @@ sha512:SHA-512
 sha1:SHA-1\: weak, for legacy webhooks'
 _jwt_lists[12]='zsh:native zsh completion (_arguments)
 bash:bash 4.2 or later'
+_jwt_lists[13]='cyclonedx:CycloneDX 1.6 JSON
+spdx:SPDX 2.3 JSON'
 
 _jwt_decode() {
   _arguments -s -S \
@@ -852,7 +854,8 @@ _jwt_version() {
     '(- *)-h[show usage]' \
     '(- *)--help[show usage]' \
     '(-j --json)-j[JSON for tools]' \
-    '(-j --json)--json[JSON for tools]'
+    '(-j --json)--json[JSON for tools]' \
+    '(--sbom)--sbom=[write an SBOM in FORMAT: cyclonedx or spdx]:format: _jwt_type_formats 13'
 }
 
 _jwt_help() {

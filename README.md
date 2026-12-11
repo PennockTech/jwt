@@ -173,11 +173,12 @@ private keys, seeds) are never accepted there at all. See
 | `hmac` | Compute or check an HMAC, as webhooks use; presets for GitHub, Stripe and Slack. |
 | `base64url` (`b64u`) | Encode or decode base64url (with `--std`, `--pad` and `--pem` for the other dialects). |
 | `completion zsh\|bash` | Write a shell completion script; see [Shell completion](#shell-completion). |
-| `version [--json]` | The version, and whether this build erases secrets from memory. |
+| `version [--json \| --sbom FORMAT]` | The version, and whether this build erases secrets from memory; `--json` for tools; `--sbom cyclonedx` or `spdx` for an SBOM. |
 | `help [COMMAND\|TOPIC]` | A command's options (as `COMMAND -h`), or a topic. |
 
-`jwt help topics` lists the help topics: `exit-codes`, `input` (every way to
-give a token), `secrets`, and `skill`.
+`jwt help topics` lists the help topics: `algorithms` (each one, its status,
+and whether jwt signs with it), `exit-codes`, `input` (every way to give a
+token), `secrets`, and `skill`.
 
 Options follow getopt conventions. Long options take two dashes
 (`--key FILE` or `--key=FILE`; `-key` means `-k ey`), single-letter options
@@ -420,14 +421,23 @@ Judge a result by the exit code (see `jwt help exit-codes`), never by
 whether `decode` succeeded: `decode` does not verify.
 
 `jwt version --json` describes the build for tools that manage installs: its
-version and VCS details, `features` (such as `memory_erasure`), and the
-commands, help topics, algorithms and exit codes it supports. `schema` is
-the format's version, now 1: new members can appear without changing it,
-but removing a member or changing its meaning increments it.
+version and VCS details, `features` (such as `memory_erasure`), the Go build
+settings, and the modules linked in. `schema` is the format's version, now
+2: new members can appear without changing it, but removing a member or
+changing its meaning increments it. (Version 1, in v0.1.0, also listed the
+commands, help topics, algorithms and exit codes; `jwt help` has those:
+`jwt help algorithms`, `jwt help exit-codes`.)
 
 ```bash
-jwt version --json | jq -e '.schema == 1 and .features.memory_erasure'
+jwt version --json | jq -e '.schema == 2 and .features.memory_erasure'
 ```
+
+`jwt version --sbom cyclonedx` and `jwt version --sbom spdx` write a
+software bill of materials for the binary (CycloneDX 1.6 or SPDX 2.3, as
+JSON), from what the Go toolchain recorded in it: the modules linked in
+with their licenses, the standard library, the build settings and the
+binary's SHA-256. A binary always gives the same document. Each release
+also has these as files; see [Install](#install).
 
 `jwt help skill` prints an [Agent Skill](https://agentskills.io) (`SKILL.md`)
 that teaches an AI agent to use `jwt` safely: judge by the exit code, never

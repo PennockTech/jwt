@@ -1,0 +1,166 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:bed3db16-fa6b-556c-9c2e-afb256dd107a",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-11T15:09:15Z",
+    "component": {
+      "type": "application",
+      "bom-ref": "pkg:golang/go.pennock.tech/jwt@v0.3.0",
+      "name": "jwt",
+      "version": "v0.3.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "abababababababababababababababababababababababababababababababab"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:golang/go.pennock.tech/jwt@v0.3.0",
+      "properties": [
+        {
+          "name": "golang:package",
+          "value": "go.pennock.tech/jwt/cmd/jwt"
+        },
+        {
+          "name": "golang:toolchain",
+          "value": "go1.27.5-X:runtimesecret"
+        },
+        {
+          "name": "golang:build:-trimpath",
+          "value": "true"
+        },
+        {
+          "name": "golang:build:CGO_ENABLED",
+          "value": "0"
+        },
+        {
+          "name": "golang:build:GOARCH",
+          "value": "amd64"
+        },
+        {
+          "name": "golang:build:GOEXPERIMENT",
+          "value": "runtimesecret"
+        },
+        {
+          "name": "golang:build:GOOS",
+          "value": "linux"
+        },
+        {
+          "name": "golang:build:vcs",
+          "value": "git"
+        },
+        {
+          "name": "golang:build:vcs.revision",
+          "value": "11c6ad994cdc5918cf26f037325b4cd2955031c2"
+        },
+        {
+          "name": "golang:build:vcs.time",
+          "value": "2026-12-11T15:09:15Z"
+        },
+        {
+          "name": "golang:build:vcs.modified",
+          "value": "false"
+        }
+      ]
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "pkg:golang/github.com/BurntSushi/toml@v1.0.0%2Bincompatible",
+      "name": "github.com/BurntSushi/toml",
+      "version": "v1.0.0+incompatible",
+      "purl": "pkg:golang/github.com/BurntSushi/toml@v1.0.0%2Bincompatible",
+      "properties": [
+        {
+          "name": "golang:module:sum",
+          "value": "h1:AAAA="
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:golang/github.com/cloudflare/circl@v1.6.5",
+      "name": "github.com/cloudflare/circl",
+      "version": "v1.6.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:golang/github.com/cloudflare/circl@v1.6.5",
+      "properties": [
+        {
+          "name": "golang:module:sum",
+          "value": "h1:O64F26HEqNhznd/hrC5KZXVKYuKM2rx4deZDTc4ihQA="
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:golang/github.com/example/nkeys@v0.5.2",
+      "name": "github.com/example/nkeys",
+      "version": "v0.5.2",
+      "purl": "pkg:golang/github.com/example/nkeys@v0.5.2",
+      "properties": [
+        {
+          "name": "golang:module:sum",
+          "value": "h1:new="
+        },
+        {
+          "name": "golang:module:replaces",
+          "value": "github.com/nats-io/nkeys@v0.5.1"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "golang-module:../sys",
+      "name": "../sys",
+      "properties": [
+        {
+          "name": "golang:module:replaces",
+          "value": "golang.org/x/sys@v0.47.0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:golang/stdlib@1.27.5",
+      "name": "stdlib",
+      "version": "go1.27.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "cpe": "cpe:2.3:a:golang:go:1.27.5:*:*:*:*:*:*:*",
+      "purl": "pkg:golang/stdlib@1.27.5"
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "pkg:golang/go.pennock.tech/jwt@v0.3.0",
+      "dependsOn": [
+        "pkg:golang/github.com/BurntSushi/toml@v1.0.0%2Bincompatible",
+        "pkg:golang/github.com/cloudflare/circl@v1.6.5",
+        "pkg:golang/github.com/example/nkeys@v0.5.2",
+        "golang-module:../sys",
+        "pkg:golang/stdlib@1.27.5"
+      ]
+    }
+  ]
+}
