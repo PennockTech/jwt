@@ -49,8 +49,8 @@ func (d *displayOpts) register(fs *optSet) {
 	fs.alias('H', "no-header")
 	fs.BoolVar(&d.envelope, "envelope", false, `one JSON object {"header":…,"payload":…} instead of two documents (with -H, only "payload")`)
 	fs.BoolVar(&d.raw, "raw", false, "print the decoded header and payload bytes exactly, unformatted (on a terminal, control characters are escaped)")
-	fs.StringVar(&d.tz, "tz", "UTC", `time zone for time comments: "UTC", "local", or an IANA zone name`)
-	fs.Var(&d.timeFields, "time-field", "additional NumericDate field, as a JSON Pointer; '*' matches any member (repeatable)")
+	fs.StringVar(&d.tz, "tz", "UTC", "time `ZONE` for time comments: UTC, local, or an IANA zone name such as Europe/Berlin")
+	fs.Var(&d.timeFields, "time-field", "additional NumericDate field, as a JSON `POINTER`; '*' matches any member (repeatable)")
 	fs.Var(&d.at, "at", "judge times as at `TIME` (RFC 3339, epoch seconds, or a duration from now such as -2h), not now: was the token valid then?")
 	fs.BoolVar(&d.natsTimes, "nats", false, "NATS JWT: annotate NATS time fields and nkeys (automatic when the payload has a \"nats\" object)")
 }

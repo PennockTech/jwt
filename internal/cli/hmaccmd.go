@@ -11,6 +11,7 @@ import (
 	"encoding/json/jsontext"
 	"fmt"
 	"hash"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +19,9 @@ import (
 	"go.pennock.tech/jwt/internal/describe"
 	"go.pennock.tech/jwt/jose/alg"
 )
+
+// hmacFormats are the --format values jwt hmac writes.
+var hmacFormats = []string{"hex", "base64", "base64url"}
 
 // hmacHashes are the hashes jwt hmac offers.
 var hmacHashes = map[string]func() hash.Hash{
@@ -122,18 +126,23 @@ func runHMAC(env *Env, args []string) int {
 	)
 	fs.StringVar(&ko.secretFile, "secret-file", "", "the secret, from `FILE` (exact bytes; see --secret-encoding)")
 	fs.StringVar(&ko.secretEnv, "secret-env", "", "the secret, from environment variable `VAR`")
-	fs.StringVar(&ko.secretEnc, "secret-encoding", "raw", "how the secret is written: raw, base64, base64url or hex")
-	fs.StringVar(&hashName, "hash", "sha256", "hash: sha256, sha384, sha512, or sha1 (weak; for legacy webhooks)")
-	fs.StringVar(&format, "format", "hex", "output: hex, base64 or base64url; with --expect, also print the HMAC computed, before MATCH or MISMATCH")
+	fs.StringVar(&ko.secretEnc, "secret-encoding", "raw", "how the secret is written (`ENCODING`): raw, base64, base64url or hex")
+	fs.StringVar(&hashName, "hash", "sha256", "the `HASH`: sha256, sha384, sha512, or sha1 (weak; for legacy webhooks)")
+	fs.StringVar(&format, "format", "hex", "output `FORMAT`: hex, base64 or base64url; with --expect, also print the HMAC computed, before MATCH or MISMATCH")
 	fs.StringVar(&expect, "expect", "", "check against this `SIGNATURE` (hex or base64, or the service's header with --github etc.) rather than print one")
-	fs.StringVar(&timestamp, "timestamp", "", "the signed timestamp, epoch seconds or \"now\" (--stripe, --slack)")
-	fs.DurationVar(&tolerance, "tolerance", 5*time.Minute, "with a timestamp: how far from now it may be (0: not checked)")
+	fs.StringVar(&timestamp, "timestamp", "", "the signed `TIMESTAMP`, epoch seconds or now (--stripe, --slack)")
+	fs.DurationVar(&tolerance, "tolerance", 5*time.Minute, "with a timestamp: how far from now it may be, a `DURATION` (0: not checked)")
 	fs.BoolVar(&github, "github", false, "GitHub webhooks: X-Hub-Signature-256")
 	fs.BoolVar(&stripe, "stripe", false, "Stripe webhooks: Stripe-Signature")
 	fs.BoolVar(&slack, "slack", false, "Slack request signing: X-Slack-Signature")
 	fs.BoolVar(&diagnose, "diagnose", false, "on a mismatch, try likely mistakes and report what would match")
 	fs.BoolVar(&quiet, "quiet", false, "with --expect: print nothing; only the exit status")
 	fs.alias('q', "quiet")
+	fs.complete("secret-file", "secret-files")
+	fs.choices("secret-encoding", "", plainChoices(secretEncodings...))
+	fs.choices("hash", "", []choice{{"sha256", "SHA-256"}, {"sha384", "SHA-384"}, {"sha512", "SHA-512"}, {"sha1", "SHA-1: weak, for legacy webhooks"}})
+	fs.choices("format", "", plainChoices(hmacFormats...))
+	fs.operands(operandSpec{kind: "files", max: 1, stdin: true})
 	pos, err := fs.parse(args)
 	if err != nil {
 		return usageExit(err)
@@ -174,7 +183,7 @@ func runHMAC(env *Env, args []string) int {
 	if !ok {
 		return fs.failf(ExitUsage, "unknown --hash %q (want sha256, sha384, sha512 or sha1)", hashName)
 	}
-	if format != "hex" && format != "base64" && format != "base64url" {
+	if !slices.Contains(hmacFormats, format) {
 		return fs.failf(ExitUsage, "unknown --format %q (want hex, base64 or base64url)", format)
 	}
 	if hashName == "sha1" {

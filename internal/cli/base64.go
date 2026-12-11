@@ -21,8 +21,9 @@ func runBase64(env *Env, args []string) int {
 	fs.BoolVar(&strict, "strict", false, "decode: reject whitespace, the other alphabet and non-canonical endings, and padding unless --pad")
 	fs.BoolVar(&std, "std", false, "use the standard base64 alphabet ('+', '/') instead of base64url")
 	fs.BoolVar(&pad, "pad", false, "encode: add '=' padding")
-	fs.IntVar(&wrap, "wrap", 0, "encode: wrap lines at this many characters (0: one line)")
-	fs.StringVar(&pemLabel, "pem", "", "encode: write PEM armour with this label (implies --std --pad --wrap 64)")
+	fs.IntVar(&wrap, "wrap", 0, "encode: wrap lines at `N` characters (0: one line)")
+	fs.StringVar(&pemLabel, "pem", "", "encode: write PEM armour with this `LABEL`, such as CERTIFICATE (implies --std --pad --wrap 64)")
+	fs.operands(operandSpec{kind: "files", max: 1, stdin: true})
 	pos, err := fs.parse(args)
 	if err != nil {
 		return usageExit(err)

@@ -25,12 +25,13 @@ func runTime(env *Env, args []string) int {
 		milliseconds   bool
 		d              displayOpts
 	)
-	fs.StringVar(&tz, "tz", "UTC", `time zone for RFC 3339 output: "UTC", "local", or an IANA zone name`)
+	fs.StringVar(&tz, "tz", "UTC", "time `ZONE` for RFC 3339 output: UTC, local, or an IANA zone name such as Europe/Berlin")
 	fs.BoolVar(&epoch, "epoch", false, "print only epoch seconds")
 	fs.BoolVar(&rfc3339, "rfc3339", false, "print only the RFC 3339 time")
 	fs.BoolVar(&milliseconds, "ms", false, "read numbers as milliseconds since the epoch (JavaScript's Date.now())")
 	fs.alias('e', "epoch")
 	fs.alias('r', "rfc3339")
+	fs.operands(operandSpec{kind: "times", max: -1})
 	pos, err := fs.parse(args)
 	if err != nil {
 		return usageExit(err)

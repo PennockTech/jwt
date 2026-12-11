@@ -12,6 +12,7 @@ func runDecode(env *Env, args []string) int {
 	var d displayOpts
 	in.register(fs)
 	d.register(fs)
+	fs.operands(operandSpec{kind: "tokens", max: -1, stdin: true})
 	pos, err := fs.parse(args)
 	if err != nil {
 		return usageExit(err)

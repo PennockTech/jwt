@@ -57,6 +57,7 @@ func runJWK(env *Env, args []string) int {
 
 func runJWKThumbprint(env *Env, args []string) int {
 	fs := newFlags(env, "jwk thumbprint", "[FILE|-]")
+	fs.operands(operandSpec{kind: "key-files", max: 1, stdin: true})
 	pos, err := fs.parse(args)
 	if err != nil {
 		return usageExit(err)
@@ -90,6 +91,8 @@ func runJWKWrite(env *Env, sub string, args []string) int {
 	if sub == "convert" {
 		fs.BoolVar(&private, "private", false, "keep private key material")
 	}
+	fs.complete("out", "output-files")
+	fs.operands(operandSpec{kind: "key-files", max: 1, stdin: true})
 	pos, err := fs.parse(args)
 	if err != nil {
 		return usageExit(err)
@@ -160,11 +163,13 @@ func runJWKSShow(env *Env, args []string) int {
 	)
 	d.registerFormat(fs)
 	fs.StringVar(&issuer, "issuer", "", "discover the key set of this OIDC/OAuth issuer `URL`")
+	fs.complete("issuer", "issuer-urls")
 	fs.BoolVar(&insecure, "insecure-http", false, "allow http:// URLs")
 	fs.BoolVar(&verbose, "verbose", false, "report fetches on stderr")
 	fs.alias('v', "verbose")
 	fs.BoolVar(&noCC, "no-cache", false, "do not read or write the HTTP cache")
 	fs.BoolVar(&showPrivate, "show-private", false, "show private key members (d, k, priv, ...) instead of redacting them")
+	fs.operands(operandSpec{kind: "jwks-sources", max: 1, stdin: true})
 	pos, err := fs.parse(args)
 	if err != nil {
 		return usageExit(err)

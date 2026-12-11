@@ -117,6 +117,7 @@ func runVersion(env *Env, args []string) int {
 	var asJSON bool
 	fs.BoolVar(&asJSON, "json", false, fmt.Sprintf("JSON for tools (format version %d; new members may be added)", versionSchema))
 	fs.alias('j', "json")
+	fs.operands(operandSpec{})
 	pos, err := fs.parse(args)
 	if err != nil {
 		return usageExit(err)

@@ -23,7 +23,9 @@ type remoteOpts struct {
 
 func (r *remoteOpts) register(fs *optSet) {
 	fs.Var(&r.jwks, "jwks", "JWK Set from `URL` (https) or file (repeatable)")
+	fs.complete("jwks", "jwks-sources")
 	fs.StringVar(&r.issuer, "issuer", "", "OIDC/OAuth issuer `URL`: discover its jwks_uri; the token's iss must match (unless --iss)")
+	fs.complete("issuer", "issuer-urls")
 	fs.BoolVar(&r.issuerFromToken, "issuer-from-token", false, "discover keys from the token's own iss (shows only that the named issuer signed it)")
 	fs.BoolVar(&r.noCache, "no-cache", false, "do not read or write the HTTP cache")
 }

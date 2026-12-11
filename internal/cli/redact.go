@@ -168,6 +168,13 @@ func readNamed(env *Env, name string) ([]byte, error) {
 		if userinfoLike(name) {
 			return nil, fmt.Errorf("(name not shown: it looks like it holds a password): %w", err)
 		}
+		if plain := strings.TrimPrefix(name, "@"); plain != name && plain != "" && errors.Is(err, fs.ErrNotExist) {
+			// "@FILE" is for token arguments; here a name is a name.
+			if b, err2 := env.ReadFile(plain); err2 == nil {
+				clear(b)
+				return nil, fmt.Errorf("%s: %w (this takes a plain file name, %s: @FILE is only for token arguments)", name, err, plain)
+			}
+		}
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}
 	return b, nil

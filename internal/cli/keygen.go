@@ -26,6 +26,7 @@ func (f *formatFlag) Set(s string) error {
 func (f *formatFlag) register(fs *optSet) {
 	*f = "jwk"
 	fs.Var(f, "format", "output `FORMAT`: jwk or pem")
+	fs.choices("format", "", []choice{{"jwk", "JSON Web Key"}, {"pem", "PEM: PKCS #8 or SPKI"}})
 }
 
 // outKey is a key to write, with the JWK members to give it and a label
@@ -93,13 +94,17 @@ func runKeygen(env *Env, args []string) int {
 		bits                      int
 		allowWeak                 bool
 	)
-	fs.StringVar(&algName, "alg", "", "algorithm the key is for, eg ML-DSA-65, Ed25519, ES256, RS256, HS256 (required)")
+	fs.StringVar(&algName, "alg", "", "the algorithm (`ALG`) the key is for, eg ML-DSA-65, Ed25519, ES256, RS256, HS256 (required)")
 	format.register(fs)
 	fs.StringVar(&out, "out", "", "write the private key to `FILE` (created 0600; never overwritten)")
 	fs.StringVar(&pubOut, "public-out", "", "write the public key to `FILE`")
-	fs.StringVar(&kid, "kid", "", "kid for JWK output (default: RFC 7638 thumbprint; none for HMAC)")
-	fs.IntVar(&bits, "bits", alg.DefaultRSABits, "RSA modulus size")
+	fs.StringVar(&kid, "kid", "", "the `KID` for JWK output (default: RFC 7638 thumbprint; none for HMAC)")
+	fs.IntVar(&bits, "bits", alg.DefaultRSABits, "RSA modulus size in `BITS`")
 	fs.BoolVar(&allowWeak, "allow-weak-crypto", false, "allow sizes below the minimum strength")
+	fs.choices("alg", "", algChoices(canKeygen))
+	fs.choices("bits", "", plainChoices("2048", "3072", "4096"))
+	fs.complete("out", "output-files")
+	fs.complete("public-out", "output-files")
 	pos, err := fs.parse(args)
 	if err != nil {
 		return usageExit(err)
