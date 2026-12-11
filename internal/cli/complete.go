@@ -16,7 +16,7 @@ import (
 	"go.pennock.tech/jwt/nats"
 )
 
-// Shell completion.  "jwt completion zsh|bash" writes a script with
+// Shell completion.  "jwt completion zsh|bash|fish" writes a script with
 // everything it needs generated into it: pressing TAB never runs jwt, so
 // nothing typed on a command line reaches another process's arguments,
 // and completion never touches the network.
@@ -399,9 +399,10 @@ func plainChoices(values ...string) []choice {
 var shells = []choice{
 	{"zsh", "native zsh completion (_arguments)"},
 	{"bash", "bash 4.2 or later"},
+	{"fish", "fish 3 or later"},
 }
 
-const completionHelp = `Writes a completion script for SHELL (zsh or bash) to stdout.
+const completionHelp = `Writes a completion script for SHELL (zsh, bash or fish) to stdout.
 
 The script is generated: it holds every command, option and value list,
 so pressing TAB never runs jwt.
@@ -423,7 +424,17 @@ bash (4.2 or later):
 
   jwt completion bash > ~/.local/share/bash-completion/completions/jwt
 
-or: source <(jwt completion bash)`
+or: source <(jwt completion bash)
+
+fish:
+
+  jwt completion fish > ~/.config/fish/completions/jwt.fish
+
+or: jwt completion fish | source
+
+fish shows a description beside each option and value; as in zsh, a
+function __jwt_type_TAG defined before the script loads replaces the one
+for that kind of value.`
 
 func runCompletion(env *Env, args []string) int {
 	fs := newFlags(env, "completion", "SHELL\n\n"+completionHelp)
@@ -433,7 +444,7 @@ func runCompletion(env *Env, args []string) int {
 		return usageExit(err)
 	}
 	if len(pos) != 1 {
-		return fs.failf(ExitUsage, "give one SHELL: zsh or bash")
+		return fs.failf(ExitUsage, "give one SHELL: zsh, bash or fish")
 	}
 	specs := describeAll()
 	switch pos[0] {
@@ -441,8 +452,10 @@ func runCompletion(env *Env, args []string) int {
 		_, _ = io.WriteString(env.Stdout, zshScript(specs))
 	case "bash":
 		_, _ = io.WriteString(env.Stdout, bashScript(specs))
+	case "fish":
+		_, _ = io.WriteString(env.Stdout, fishScript(specs))
 	default:
-		return fs.failf(ExitUsage, "no completion for %s: want zsh or bash", shown(pos[0]))
+		return fs.failf(ExitUsage, "no completion for %s: want zsh, bash or fish", shown(pos[0]))
 	}
 	return ExitOK
 }
