@@ -124,7 +124,7 @@ func runHMAC(env *Env, args []string) int {
 	fs.StringVar(&ko.secretEnv, "secret-env", "", "the secret, from environment variable `VAR`")
 	fs.StringVar(&ko.secretEnc, "secret-encoding", "raw", "how the secret is written: raw, base64, base64url or hex")
 	fs.StringVar(&hashName, "hash", "sha256", "hash: sha256, sha384, sha512, or sha1 (weak; for legacy webhooks)")
-	fs.StringVar(&format, "format", "hex", "output: hex, base64 or base64url")
+	fs.StringVar(&format, "format", "hex", "output: hex, base64 or base64url; with --expect, also print the HMAC computed, before MATCH or MISMATCH")
 	fs.StringVar(&expect, "expect", "", "check against this `SIGNATURE` (hex or base64, or the service's header with --github etc.) rather than print one")
 	fs.StringVar(&timestamp, "timestamp", "", "the signed timestamp, epoch seconds or \"now\" (--stripe, --slack)")
 	fs.DurationVar(&tolerance, "tolerance", 5*time.Minute, "with a timestamp: how far from now it may be (0: not checked)")
@@ -137,14 +137,6 @@ func runHMAC(env *Env, args []string) int {
 	pos, err := fs.parse(args)
 	if err != nil {
 		return usageExit(err)
-	}
-	set := func(name string) bool {
-		for _, a := range args {
-			if a == "--"+name || strings.HasPrefix(a, "--"+name+"=") {
-				return true
-			}
-		}
-		return false
 	}
 
 	var wh *webhook
@@ -159,7 +151,7 @@ func runHMAC(env *Env, args []string) int {
 	switch {
 	case presets > 1:
 		return fs.failf(ExitUsage, "give one of --github, --stripe and --slack")
-	case wh != nil && (set("hash") || set("format")):
+	case wh != nil && (fs.given("hash") || fs.given("format")):
 		return fs.failf(ExitUsage, "--hash and --format are fixed by --%s", strings.Fields(strings.ToLower(wh.name))[0])
 	case (ko.secretFile != "") == (ko.secretEnv != ""):
 		return fs.failf(ExitUsage, "give one of --secret-file and --secret-env")
@@ -167,6 +159,13 @@ func runHMAC(env *Env, args []string) int {
 		return fs.failf(ExitUsage, "--diagnose needs --expect")
 	case len(pos) > 1:
 		return fs.failf(ExitUsage, "one message FILE, or - for stdin")
+	}
+	if err := firstErr(
+		fs.needs("quiet", "without it, the output is the HMAC itself", "expect"),
+		fs.noneWith("quiet", "--format prints the HMAC computed", "format"),
+		noEffect(fs, "tolerance", wh == nil || !wh.timestamp, "it limits the age of the timestamp that --stripe and --slack sign"),
+	); err != nil {
+		return fs.failf(ExitUsage, "%v", err)
 	}
 	if wh != nil {
 		hashName = wh.hash
@@ -250,7 +249,9 @@ func runHMAC(env *Env, args []string) int {
 	}
 	mac := hmacOf(newHash, secret, input(timestamp, body))
 
-	if expect == "" {
+	// The HMAC computed is the output without --expect, and with it when
+	// --format asks to see it too.
+	if expect == "" || fs.given("format") {
 		var out string
 		switch {
 		case wh != nil:
@@ -263,7 +264,9 @@ func runHMAC(env *Env, args []string) int {
 			out = hex.EncodeToString(mac)
 		}
 		fmt.Fprintln(env.Stdout, out)
-		return ExitOK
+		if expect == "" {
+			return ExitOK
+		}
 	}
 
 	if matchAny(mac, sigs) {

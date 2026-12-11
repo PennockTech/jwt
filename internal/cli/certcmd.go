@@ -19,11 +19,20 @@ import (
 	"go.pennock.tech/jwt/jose/x5c"
 )
 
+const certUsage = `Usage: jwt cert show [--pem] [--json|--jsonc] [--tz ZONE] [FILE|- ...]
+
+show describes certificates with the fingerprints JOSE and pinning use;
+see 'jwt help cert show'.
+`
+
 func runCert(env *Env, args []string) int {
-	if len(args) > 0 && args[0] == "show" {
-		args = args[1:]
-	}
-	fs := newFlags(env, "cert", "[show] [options] [FILE|- ...]\n\n"+
+	return runSubcommand(env, "cert", args, certUsage, map[string]func(*Env, []string) int{
+		"show": runCertShow,
+	})
+}
+
+func runCertShow(env *Env, args []string) int {
+	fs := newFlags(env, "cert show", "[options] [FILE|- ...]\n\n"+
 		"Shows X.509 certificates with the fingerprints JOSE and pinning use:\n"+
 		"x5t#S256 and x5t (the header thumbprints), pin-sha256 (the SPKI hash, as\n"+
 		"for HPKP and curl --pinnedpubkey), the RFC 7638 JWK thumbprint of the\n"+
@@ -31,8 +40,12 @@ func runCert(env *Env, args []string) int {
 		"Input (default stdin) is PEM (a bundle; blocks that are not certificates\n"+
 		"are skipped, and never shown), DER, a JWK or JWK Set with x5c members, or\n"+
 		"a token with an x5c header.  A chain is checked: each certificate should\n"+
-		"be signed by the next.  --pem writes the certificates as PEM instead, to\n"+
-		"take the chain out of a token or JWK Set for other tools.\n\n"+
+		"be signed by the next.\n\n"+
+		"--pem writes the certificates as PEM, to take a chain out of a token or\n"+
+		"JWK Set for other tools.  With --jsonc too, each certificate's annotated\n"+
+		"description comes before its PEM block: still a PEM bundle, since PEM\n"+
+		"readers skip text outside the armour.  With --json too, each JSON object\n"+
+		"gains a \"pem\" member.\n\n"+
 		"Nothing here is verified against trust anchors: for that, 'jwt verify --ca'.")
 	var (
 		d     displayOpts
@@ -41,13 +54,19 @@ func runCert(env *Env, args []string) int {
 	)
 	d.registerFormat(fs)
 	fs.StringVar(&tz, "tz", "UTC", `time zone for times: "UTC", "local", or an IANA zone name`)
-	fs.BoolVar(&asPEM, "pem", false, "write the certificates as PEM instead")
+	fs.BoolVar(&asPEM, "pem", false, "write the certificates as PEM: alone, or with the --jsonc or --json description")
 	pos, err := fs.parse(args)
 	if err != nil {
 		return usageExit(err)
 	}
 	d.tz = tz
-	if err := d.resolve(env); err != nil {
+	// --pem alone is PEM alone; with --json or --jsonc, both.
+	pemOnly := asPEM && !fs.given("json") && !fs.given("jsonc")
+	err = firstErr(
+		noEffect(fs, "tz", pemOnly, "it is the zone of the times in the description, which --pem alone leaves out (add --jsonc or --json)"),
+		d.resolve(env),
+	)
+	if err != nil {
 		return fs.failf(ExitUsage, "%v", err)
 	}
 	if len(pos) == 0 {
@@ -72,7 +91,7 @@ func runCert(env *Env, args []string) int {
 		}
 		for _, g := range groups {
 			for i, c := range g.certs {
-				if asPEM {
+				if pemOnly {
 					_ = pem.Encode(env.Stdout, &pem.Block{Type: "CERTIFICATE", Bytes: c.Raw})
 					continue
 				}
@@ -90,7 +109,7 @@ func runCert(env *Env, args []string) int {
 				if shown > 0 && d.comments {
 					fmt.Fprintln(env.Stdout)
 				}
-				if err := showCert(env, fs, &d, c, next, label); err != nil {
+				if err := showCert(env, fs, &d, c, next, label, asPEM); err != nil {
 					return fs.failf(ExitParse, "%v", err)
 				}
 				shown++
@@ -222,9 +241,10 @@ type certView struct {
 	KeyUsage     []string         `json:"keyUsage,omitempty"`
 	ExtKeyUsage  []string         `json:"extKeyUsage,omitempty"`
 	Fingerprints certFingerprints `json:"fingerprints"`
+	PEM          string           `json:"pem,omitempty"`
 }
 
-func showCert(env *Env, fs *optSet, d *displayOpts, c, next *x509.Certificate, label string) error {
+func showCert(env *Env, fs *optSet, d *displayOpts, c, next *x509.Certificate, label string, withPEM bool) error {
 	v := certView{
 		Subject:     c.Subject.String(),
 		Issuer:      c.Issuer.String(),
@@ -242,6 +262,10 @@ func showCert(env *Env, fs *optSet, d *displayOpts, c, next *x509.Certificate, l
 			Pin:     x5c.PinSHA256(c),
 			SHA256:  x5c.SHA256Hex(c),
 		},
+	}
+	certPEM := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c.Raw}))
+	if withPEM && !d.comments {
+		v.PEM = certPEM
 	}
 	if names := x5c.Names(c); names[0] != "no names" {
 		v.Names = names
@@ -304,6 +328,9 @@ func showCert(env *Env, fs *optSet, d *displayOpts, c, next *x509.Certificate, l
 	var out bytes.Buffer
 	if err := p.Print(&out, b, label); err != nil {
 		return err
+	}
+	if withPEM && d.comments {
+		out.WriteString(certPEM)
 	}
 	_, _ = env.Stdout.Write(out.Bytes())
 	if !d.comments {

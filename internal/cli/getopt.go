@@ -254,3 +254,77 @@ func usageExit(err error) int {
 	}
 	return ExitUsage
 }
+
+// given reports whether the option name was on the command line, by its
+// long name or its short alias.
+func (s *optSet) given(name string) bool {
+	found := false
+	s.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			found = true
+		}
+	})
+	return found
+}
+
+// optName renders an option as it is written: --name, or -c for a
+// one-character name.
+func optName(name string) string {
+	if utf8.RuneCountInString(name) == 1 {
+		return "-" + name
+	}
+	return "--" + name
+}
+
+// noneWith reports a usage error if option a was given with any of
+// others, which it makes meaningless; why says what a does.  An option
+// that would silently lose its effect is an error, so that nobody
+// believes it applied.
+func (s *optSet) noneWith(a, why string, others ...string) error {
+	if !s.given(a) {
+		return nil
+	}
+	for _, o := range others {
+		if s.given(o) {
+			return fmt.Errorf("%s cannot be combined with %s: %s", optName(a), optName(o), why)
+		}
+	}
+	return nil
+}
+
+// needs reports a usage error if option a was given without any of
+// others, without which it has no effect.
+func (s *optSet) needs(a, why string, others ...string) error {
+	if !s.given(a) {
+		return nil
+	}
+	for _, o := range others {
+		if s.given(o) {
+			return nil
+		}
+	}
+	var names []string
+	for _, o := range others {
+		names = append(names, optName(o))
+	}
+	return fmt.Errorf("%s needs %s: %s", optName(a), strings.Join(names, " or "), why)
+}
+
+// noEffect reports a usage error if option a was given when useless is
+// true; why says what a would have done.
+func noEffect(s *optSet, a string, useless bool, why string) error {
+	if useless && s.given(a) {
+		return fmt.Errorf("%s has no effect here: %s", optName(a), why)
+	}
+	return nil
+}
+
+// firstErr returns the first non-nil error.
+func firstErr(errs ...error) error {
+	for _, e := range errs {
+		if e != nil {
+			return e
+		}
+	}
+	return nil
+}

@@ -140,7 +140,15 @@ func runVerify(env *Env, args []string) int {
 	if err != nil {
 		return usageExit(err)
 	}
-	if err := d.resolve(env); err != nil {
+	remote := ro.issuer != "" || ro.issuerFromToken || slices.ContainsFunc(ro.jwks, isURL)
+	err = firstErr(
+		in.check(fs, true, remote),
+		d.check(fs, true, quiet),
+		ko.check(fs),
+		noEffect(fs, "no-cache", !remote, "only key sets fetched by --jwks URL, --issuer or --issuer-from-token are cached"),
+		d.resolve(env),
+	)
+	if err != nil {
 		return fs.failf(ExitUsage, "%v", err)
 	}
 	if ro.issuer != "" && ro.issuerFromToken {

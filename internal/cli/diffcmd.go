@@ -62,7 +62,12 @@ func runDiff(env *Env, args []string) int {
 		return usageExit(err)
 	}
 	d := displayOpts{tz: tz}
-	if err := d.resolve(env); err != nil {
+	err = firstErr(
+		in.check(fs, false, false),
+		fs.noneWith("quiet", "it prints nothing, only the exit status", "json", "jq-paths", "tz", "time-field", "nats"),
+		d.resolve(env),
+	)
+	if err != nil {
 		return fs.failf(ExitUsage, "%v", err)
 	}
 	if len(pos) == 0 && in.envVar == "" {

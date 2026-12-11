@@ -38,6 +38,9 @@ func runTime(env *Env, args []string) int {
 	if epoch && rfc3339 {
 		return fs.failf(ExitUsage, "--epoch and --rfc3339 are mutually exclusive")
 	}
+	if err := fs.noneWith("tz", "it is the zone of the RFC 3339 time, which --epoch leaves out", "epoch"); err != nil {
+		return fs.failf(ExitUsage, "%v", err)
+	}
 	d.tz = tz
 	if err := d.resolve(env); err != nil {
 		return fs.failf(ExitUsage, "%v", err)

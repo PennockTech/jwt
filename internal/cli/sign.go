@@ -248,6 +248,13 @@ func runSign(env *Env, args []string) int {
 	if anyPayload && (iat || exp.set || nbf.set || compact) {
 		return fs.failf(ExitUsage, "--any-payload cannot be combined with --iat, --exp, --nbf or --compact")
 	}
+	if err := firstErr(
+		fs.noneWith("no-kid", "it leaves kid out", "kid"),
+		fs.noneWith("no-typ", "it leaves typ out", "typ"),
+		ko.check(fs),
+	); err != nil {
+		return fs.failf(ExitUsage, "%v", err)
+	}
 
 	// Payload.
 	if len(pos) == 0 && env.StdinIsTTY {
@@ -283,16 +290,17 @@ func runSign(env *Env, args []string) int {
 				set[f.name] = n
 			}
 		}
-		switch {
-		case len(set) > 0:
-			payload, err = setTimes(payload, set, []string{"iat", "nbf", "exp"})
-		case compact:
-			v := v.Clone()
-			err = v.Compact()
-			payload = v
+		if len(set) > 0 {
+			if payload, err = setTimes(payload, set, []string{"iat", "nbf", "exp"}); err != nil {
+				return fs.failf(ExitParse, "%v", err)
+			}
 		}
-		if err != nil {
-			return fs.failf(ExitParse, "%v", err)
+		if compact {
+			v := jsontext.Value(payload).Clone()
+			if err := v.Compact(); err != nil {
+				return fs.failf(ExitParse, "%v", err)
+			}
+			payload = v
 		}
 	}
 
@@ -347,6 +355,9 @@ func runSign(env *Env, args []string) int {
 	}
 	if n := a.StatusNote(); n != "" {
 		fs.warnf("%s", n)
+	}
+	if deterministic && (a.Family == alg.FamECDSA || a.Family == alg.FamRSAPSS) {
+		return fs.failf(ExitUsage, "--deterministic: %s signatures are always randomized here (it is for ML-DSA and SLH-DSA; Ed25519, Ed448, RS* and HS* are deterministic anyway)", a.Name)
 	}
 
 	// Header.

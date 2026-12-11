@@ -182,7 +182,7 @@ func TestCertShow(t *testing.T) {
 		t.Errorf("private block: stderr %s", r.stderr)
 	}
 
-	r = runMem(t, files, "", "cert", "--json", "leaf.der")
+	r = runMem(t, files, "", "cert", "show", "--json", "leaf.der")
 	var v map[string]any
 	if err := json.Unmarshal([]byte(r.stdout), &v); err != nil || v["subject"] != "CN=signer" {
 		t.Errorf("DER: %v %s", err, r.stdout)
@@ -195,12 +195,12 @@ func TestCertShow(t *testing.T) {
 	}
 
 	set, _ := json.Marshal(map[string]any{"keys": []any{map[string]any{"kty": "EC", "kid": "k1", "x5c": []string{base64.StdEncoding.EncodeToString(p.leaf.Raw)}}}})
-	r = runMem(t, files, string(set), "cert", "--jsonc", "-")
+	r = runMem(t, files, string(set), "cert", "show", "--jsonc", "-")
 	if r.code != ExitOK || !strings.Contains(r.stdout, `keys[0].x5c (kid "k1")`) {
 		t.Errorf("JWKS: exit %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
 
-	if r := runMem(t, files, "hello", "cert", "-"); r.code != ExitParse {
+	if r := runMem(t, files, "hello", "cert", "show", "-"); r.code != ExitParse {
 		t.Errorf("junk: exit %d", r.code)
 	}
 }

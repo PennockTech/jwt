@@ -109,11 +109,11 @@ func TestOctNoThumbprint(t *testing.T) {
 
 func TestJWKSShowRedacts(t *testing.T) {
 	files := map[string][]byte{"s.json": []byte(`{"keys":[{"kty":"OKP","crv":"Ed25519","x":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo","d":"nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A"}]}`)}
-	r := runMem(t, files, "", "jwks", "--json", "s.json")
+	r := runMem(t, files, "", "jwks", "show", "--json", "s.json")
 	if strings.Contains(r.stdout, "nWGxne") || !strings.Contains(r.stdout, `"d": "<redacted: 32 bytes>"`) {
 		t.Errorf("redacted: %s", r.stdout)
 	}
-	r = runMem(t, files, "", "jwks", "--json", "--show-private", "s.json")
+	r = runMem(t, files, "", "jwks", "show", "--json", "--show-private", "s.json")
 	if !strings.Contains(r.stdout, "nWGxne") {
 		t.Errorf("--show-private: %s", r.stdout)
 	}

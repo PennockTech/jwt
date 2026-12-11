@@ -220,3 +220,25 @@ func fetch(env *Env, url string, insecureHTTP, verbose bool) ([]byte, error) {
 	}
 	return d.Body, nil
 }
+
+// check refuses input options that would have no effect.  remote reports
+// whether verify fetches keys (--jwks URL, --issuer, --issuer-from-token),
+// where --insecure-http also applies.
+func (o *inputOpts) check(fs *optSet, verifying, remote bool) error {
+	err := firstErr(
+		fs.noneWith("files", "--urls reads every argument as a URL", "urls"),
+		fs.noneWith("creds", "--creds reads the JWT block of a creds file, --extract finds tokens in any text: give one", "extract"),
+	)
+	if err != nil || remote {
+		return err
+	}
+	where := "it allows http:// for --urls"
+	if verifying {
+		where = "it allows http:// for --urls, --jwks URL, --issuer and --issuer-from-token"
+	}
+	err = fs.needs("insecure-http", where, "urls")
+	if err == nil && !verifying {
+		err = fs.needs("verbose", "it reports what --urls fetches", "urls")
+	}
+	return err
+}

@@ -340,6 +340,9 @@ func runNKeyExport(env *Env, args []string) int {
 	if err != nil {
 		return usageExit(err)
 	}
+	if err := noEffect(fs, "kid", format == "pem", "PEM has no kid; it is for --format jwk"); err != nil {
+		return fs.failf(ExitUsage, "%v", err)
+	}
 	items, err := readNKeys(env, pos)
 	if err != nil {
 		return fs.failf(exitCode(err, ExitKey), "%v", err)

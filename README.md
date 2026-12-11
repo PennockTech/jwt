@@ -116,9 +116,9 @@ private keys, seeds) are never accepted there at all. See
 | `sign` | Sign a payload from a file or stdin; print the compact token. |
 | `keygen` | Generate a key for any signing algorithm, as a JWK or PEM. |
 | `jwk thumbprint\|public\|convert` | RFC 7638 thumbprints; strip private material; convert between PEM and JWK. |
-| `jwks [show]` | Show a JWK Set from a file, a URL or an issuer, with each key annotated. |
+| `jwks show` | Show a JWK Set from a file, a URL or an issuer, with each key annotated. |
 | `nkey gen\|public\|inspect\|export\|import` | NATS nkeys: generate, derive public keys and IDs, describe, and convert to and from JWK or PEM. |
-| `cert [show]` | Show certificates (PEM, DER, or the x5c of a JWK, JWK Set or token) with their JOSE thumbprints and pins. |
+| `cert show` | Show certificates (PEM, DER, or the x5c of a JWK, JWK Set or token) with their JOSE thumbprints and pins. |
 | `time` | Convert times: epoch seconds, RFC 3339, durations from now. |
 | `hmac` | Compute or check an HMAC, as webhooks use; presets for GitHub, Stripe and Slack. |
 | `base64url` (`b64u`) | Encode or decode base64url (with `--std`, `--pad` and `--pem` for the other dialects). |
@@ -133,7 +133,11 @@ Options follow getopt conventions. Long options take two dashes
 stack (`-qk FILE`),
 options may come after operands, and `--` ends them. An option that is not
 marked repeatable may be given only once: `--iss a --iss b` is an error, not
-"the last one wins".
+"the last one wins". Options that can work together do (`--envelope -H`
+gives an envelope with only the payload); an option that the others would
+make meaningless is an error rather than silently ignored (`--raw --json`,
+`verify -q --jsonc`, `--no-cache` with nothing fetched). Commands with
+sub-commands always need one: `jwt cert show FILE`, `jwt jwks show URL`.
 
 `decode` and `verify` share display options: `-H` hides the header,
 `--envelope` prints one `{"header":…,"payload":…}` object, `--raw` prints the
@@ -237,7 +241,10 @@ JWK Set or token, with the fingerprints people compare them by: `x5t#S256`
 and `x5t`, `pin-sha256` (the SPKI hash, as for curl's `--pinnedpubkey`),
 the RFC 7638 thumbprint of the key, and the SHA-256 that `openssl x509
 -fingerprint` prints. A chain is checked link by link. `--pem` writes the
-certificates out, to take a chain from a token for other tools.
+certificates out, to take a chain from a token for other tools. With
+`--jsonc` as well, each certificate's annotated description comes before
+its PEM block, and the output is still a PEM bundle; with `--json` as well,
+each JSON object gains a `pem` member.
 
 **`jwt time`** converts between epoch seconds, RFC 3339 and durations from
 now (`jwt time now 1796947200 -2h 2026-12-11T00:00:00Z`), and warns about a
@@ -249,7 +256,8 @@ read those services' webhook signature headers, timestamps included. The
 secret comes from `--secret-file` or `--secret-env`, never the command line.
 `--diagnose` reports which usual mistake explains a mismatch: a newline in
 the secret or the body, CRLF, a re-serialized JSON body, a secret that
-should be decoded, another hash.
+should be decoded, another hash. `--format` with `--expect` also prints the
+HMAC computed.
 
 ## Signing
 

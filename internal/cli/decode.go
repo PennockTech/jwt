@@ -16,7 +16,7 @@ func runDecode(env *Env, args []string) int {
 	if err != nil {
 		return usageExit(err)
 	}
-	if err := d.resolve(env); err != nil {
+	if err := firstErr(in.check(fs, false, false), d.check(fs, false, false), d.resolve(env)); err != nil {
 		return fs.failf(ExitUsage, "%v", err)
 	}
 	return eachToken(fs, env, &in, pos, func(t *jws.Token, label string, notes []string, sep bool) (int, bool) {

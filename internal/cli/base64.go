@@ -18,7 +18,7 @@ func runBase64(env *Env, args []string) int {
 	var pemLabel string
 	fs.BoolVar(&decode, "decode", false, "decode instead of encode")
 	fs.alias('d', "decode")
-	fs.BoolVar(&strict, "strict", false, "decode: reject whitespace, padding, the other alphabet and non-canonical endings")
+	fs.BoolVar(&strict, "strict", false, "decode: reject whitespace, the other alphabet and non-canonical endings, and padding unless --pad")
 	fs.BoolVar(&std, "std", false, "use the standard base64 alphabet ('+', '/') instead of base64url")
 	fs.BoolVar(&pad, "pad", false, "encode: add '=' padding")
 	fs.IntVar(&wrap, "wrap", 0, "encode: wrap lines at this many characters (0: one line)")
@@ -26,6 +26,22 @@ func runBase64(env *Env, args []string) int {
 	pos, err := fs.parse(args)
 	if err != nil {
 		return usageExit(err)
+	}
+	err = firstErr(
+		fs.needs("strict", "it is how strictly to decode", "decode"),
+		fs.noneWith("decode", "they choose how to encode", "wrap", "pem"),
+		fs.noneWith("pem", "PEM lines are 64 characters", "wrap"),
+	)
+	if err == nil && decode && !strict {
+		for _, o := range []string{"std", "pad"} {
+			if fs.given(o) {
+				err = fmt.Errorf("%s with --decode needs --strict: without it, either alphabet and padding are accepted", optName(o))
+				break
+			}
+		}
+	}
+	if err != nil {
+		return fs.failf(ExitUsage, "%v", err)
 	}
 	name, err := oneOperand(pos, "input file")
 	if err != nil {

@@ -47,12 +47,28 @@ func (d *displayOpts) register(fs *optSet) {
 	fs.BoolVar(&d.noHeader, "no-header", false, "do not show the JOSE header")
 	fs.BoolVar(&d.noHeader, "payload-only", false, "show only the payload (same as --no-header)")
 	fs.alias('H', "no-header")
-	fs.BoolVar(&d.envelope, "envelope", false, `one JSON object {"header":…,"payload":…} instead of two documents`)
+	fs.BoolVar(&d.envelope, "envelope", false, `one JSON object {"header":…,"payload":…} instead of two documents (with -H, only "payload")`)
 	fs.BoolVar(&d.raw, "raw", false, "print the decoded header and payload bytes exactly, unformatted (on a terminal, control characters are escaped)")
 	fs.StringVar(&d.tz, "tz", "UTC", `time zone for time comments: "UTC", "local", or an IANA zone name`)
 	fs.Var(&d.timeFields, "time-field", "additional NumericDate field, as a JSON Pointer; '*' matches any member (repeatable)")
 	fs.Var(&d.at, "at", "judge times as at `TIME` (RFC 3339, epoch seconds, or a duration from now such as -2h), not now: was the token valid then?")
 	fs.BoolVar(&d.natsTimes, "nats", false, "NATS JWT: annotate NATS time fields and nkeys (automatic when the payload has a \"nats\" object)")
+}
+
+// check refuses display options that would have no effect: --raw prints
+// bytes, never JSON or comments, and verify -q prints no token.  In decode
+// --at only changes time comments; in verify it also changes the verdict.
+func (d *displayOpts) check(fs *optSet, verifying, quiet bool) error {
+	err := fs.noneWith("raw", "it prints the decoded bytes exactly, with no JSON formatting or comments",
+		"json", "jsonc", "envelope", "tz", "time-field", "nats")
+	if err == nil && !verifying {
+		err = fs.noneWith("raw", "in decode, --at only changes the time comments, which --raw leaves out", "at")
+	}
+	if err == nil && quiet {
+		err = fs.noneWith("quiet", "it shows no token, only errors and the exit status",
+			"json", "jsonc", "envelope", "no-header", "payload-only", "raw", "time-field", "nats")
+	}
+	return err
 }
 
 func (d *displayOpts) resolve(env *Env) error {
@@ -273,12 +289,15 @@ func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 	var notes []jsonc.Note
 	var out bytes.Buffer
 	if d.envelope {
-		doc := []byte(`{"header":` + string(headerDoc))
-		if !t.JWE {
-			doc = append(doc, `,"payload":`+string(pdoc)...)
+		var members []string
+		if !d.noHeader {
+			members = append(members, `"header":`+string(headerDoc))
 		}
-		doc = append(doc, '}')
-		if headerNote != "" {
+		if !t.JWE {
+			members = append(members, `"payload":`+string(pdoc))
+		}
+		doc := []byte("{" + strings.Join(members, ",") + "}")
+		if headerNote != "" && !d.noHeader {
 			leading = append(leading, headerNote)
 		}
 		if pnote != "" {

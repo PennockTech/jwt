@@ -99,6 +99,10 @@ func runSubcommand(env *Env, cmd string, args []string, usage string, subs map[s
 			return ExitOK
 		case keyLike(a):
 			warnf(env, "%s: unknown sub-command (value not shown): %v", cmd, errKeyLikeArg)
+		case len(subs) == 1:
+			for only := range subs {
+				warnf(env, "%s: unknown sub-command %s: use 'jwt %s %s'", cmd, shown(a), cmd, only)
+			}
 		default:
 			warnf(env, "%s: unknown sub-command %s", cmd, shown(a))
 		}

@@ -114,6 +114,13 @@ func runKeygen(env *Env, args []string) int {
 	if !ok || !canKeygen(a) {
 		return fs.failf(ExitUsage, "cannot make keys for %s (one of: %s)", shown(algName), strings.Join(signingAlgNames(), " "))
 	}
+	isRSA := a.Family == alg.FamRSAPKCS1 || a.Family == alg.FamRSAPSS
+	if err := firstErr(
+		noEffect(fs, "kid", format == "pem", "PEM has no kid; it is for --format jwk"),
+		noEffect(fs, "bits", !isRSA, "it is the size of an RSA key; "+a.Name+" keys have a fixed size"),
+	); err != nil {
+		return fs.failf(ExitUsage, "%v", err)
+	}
 	if a.Family == alg.FamHMAC && (format == "pem" || pubOut != "") {
 		return fs.failf(ExitUsage, "an HMAC secret has no PEM or public form")
 	}
