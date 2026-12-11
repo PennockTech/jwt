@@ -54,8 +54,10 @@ func TestMetadataURLs(t *testing.T) {
 			t.Errorf("%s: got %v %v, want %v", in, got, err, want)
 		}
 	}
-	if _, err := metadataURLs("https://idp.example/?x=1"); err == nil {
-		t.Error("query accepted")
+	for _, bad := range []string{"https://idp.example/?x=1", "https://idp.example/?", "https://idp.example#", "https://idp.example/#x"} {
+		if _, err := metadataURLs(bad); err == nil {
+			t.Errorf("%s: query or fragment accepted", bad)
+		}
 	}
 }
 
@@ -188,6 +190,22 @@ func TestDiscover(t *testing.T) {
 	if err != nil || m.JWKSURI != base+"/tenant/jwks" || !strings.Contains(m.URL, "oauth-authorization-server") {
 		t.Fatalf("rfc8414: %+v %v", m, err)
 	}
+	// One trailing slash: refused by Discover (for a token's iss), adopted
+	// with the metadata's spelling by DiscoverGiven (for a typed issuer).
+	if _, err := f.Discover(ctx, base+"/", false); err == nil || !strings.Contains(err.Error(), "spelled differently") {
+		t.Errorf("Discover with trailing slash: %v", err)
+	}
+	m, err = f.DiscoverGiven(ctx, base+"/", false)
+	if err != nil || m.Issuer != base || m.Given != base+"/" || m.JWKSURI != base+"/jwks" {
+		t.Errorf("DiscoverGiven with trailing slash: %+v %v", m, err)
+	}
+	m, err = f.DiscoverGiven(ctx, base, false)
+	if err != nil || m.Given != "" {
+		t.Errorf("DiscoverGiven exact: %+v %v", m, err)
+	}
+	if _, err := f.DiscoverGiven(ctx, base+"/liar", false); err == nil || !strings.Contains(err.Error(), "does not match") {
+		t.Errorf("DiscoverGiven liar: %v", err)
+	}
 	for issuer, want := range map[string]string{
 		base + "/liar":     "does not match",
 		base + "/httpjwks": "refusing non-https",
@@ -196,6 +214,44 @@ func TestDiscover(t *testing.T) {
 	} {
 		if _, err := f.Discover(ctx, issuer, false); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v, want %q", issuer, err, want)
+		}
+	}
+}
+
+func TestSameIssuer(t *testing.T) {
+	same := [][2]string{
+		{"https://idp.example", "https://idp.example/"},
+		{"https://idp.example/tenant", "https://idp.example/tenant/"},
+		{"https://idp.example", "HTTPS://IDP.Example"},
+		{"https://idp.example", "https://idp.example:443/"},
+		{"https://idp.example", "https://idp.example:/"},
+		{"http://idp.example", "http://idp.example:80"},
+		{"https://[::1]", "https://[::1]:443/"},
+	}
+	differ := [][2]string{
+		{"https://idp.example", "http://idp.example"},
+		{"https://idp.example", "https://idp.example:8443"},
+		{"http://idp.example", "http://idp.example:443"},
+		{"https://idp.example", "https://idp.example//"},
+		{"https://idp.example/tenant", "https://idp.example/Tenant"},
+		{"https://idp.example/a", "https://idp.example/a/../a"},
+		{"https://idp.example/a b", "https://idp.example/a%20b/x"},
+		{"https://idp.example/~a", "https://idp.example/%7Ea"},
+		{"https://idp.example", "https://idp.example/?"},
+		{"https://idp.example", "https://idp.example#"},
+		{"https://idp.example", "https://u@idp.example"},
+		{"https://bücher.example", "https://BÜCHER.example"},
+		{"https://idp.example", "idp.example"},
+		{"ftp://idp.example", "ftp://idp.example/"},
+	}
+	for _, c := range same {
+		if !SameIssuer(c[0], c[1]) || !SameIssuer(c[1], c[0]) {
+			t.Errorf("%q and %q: want same", c[0], c[1])
+		}
+	}
+	for _, c := range differ {
+		if SameIssuer(c[0], c[1]) || SameIssuer(c[1], c[0]) {
+			t.Errorf("%q and %q: want different", c[0], c[1])
 		}
 	}
 }

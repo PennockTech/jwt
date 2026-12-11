@@ -330,6 +330,10 @@ type Metadata struct {
 
 	// URL is where the metadata was found.
 	URL string `json:"-"`
+	// Given is the issuer as the caller spelled it, when DiscoverGiven
+	// accepted metadata that spells it differently (Issuer is then the
+	// metadata's spelling); otherwise empty.
+	Given string `json:"-"`
 }
 
 // metadataURLs returns the discovery URLs for an issuer, in the order to
@@ -340,7 +344,9 @@ func metadataURLs(issuer string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if p.RawQuery != "" || p.Fragment != "" {
+	// Checked on the string: url.Parse keeps no trace of an empty "?" or
+	// "#", which would otherwise end up before the well-known suffix.
+	if strings.ContainsAny(issuer, "?#") {
 		return nil, fmt.Errorf("issuer %q must not have a query or fragment", issuer)
 	}
 	oidc := strings.TrimSuffix(issuer, "/") + "/.well-known/openid-configuration"
@@ -354,8 +360,26 @@ func metadataURLs(issuer string) ([]string, error) {
 
 // Discover fetches issuer metadata.  The metadata's issuer must equal the
 // requested issuer exactly (OIDC Discovery §4.3, RFC 8414 §3.3), or an
-// attacker controlling one could vouch for another.
+// attacker controlling one could vouch for another.  Use it for an issuer
+// taken from a token: the token's iss is then the identifier, and must be
+// the metadata's own.
 func (f *Fetcher) Discover(ctx context.Context, issuer string, refresh bool) (*Metadata, error) {
+	return f.discover(ctx, issuer, refresh, false)
+}
+
+// DiscoverGiven is Discover for an issuer URL a person gave.  It also
+// accepts metadata whose issuer is the same URL spelled differently (see
+// SameIssuer), returning the metadata's spelling as Issuer and the given
+// one as Given.  Those differences cannot change which document is
+// fetched, so the server that published the metadata speaks for both
+// spellings: nothing is taken on trust that Discover would refuse.
+// Callers should say that the spelling changed, and must then match a
+// token's iss against Issuer exactly.
+func (f *Fetcher) DiscoverGiven(ctx context.Context, issuer string, refresh bool) (*Metadata, error) {
+	return f.discover(ctx, issuer, refresh, true)
+}
+
+func (f *Fetcher) discover(ctx context.Context, issuer string, refresh, given bool) (*Metadata, error) {
 	if err := f.checkURL(issuer); err != nil {
 		return nil, fmt.Errorf("issuer: %w", err)
 	}
@@ -377,7 +401,15 @@ func (f *Fetcher) Discover(ctx context.Context, issuer string, refresh bool) (*M
 		}
 		m.URL = u
 		if m.Issuer != issuer {
-			return nil, fmt.Errorf("%s: metadata issuer %q does not match %q", u, m.Issuer, issuer)
+			same := SameIssuer(m.Issuer, issuer)
+			if !same || !given {
+				hint := ""
+				if same {
+					hint = " (the same URL spelled differently, but an issuer from a token must match exactly)"
+				}
+				return nil, fmt.Errorf("%s: metadata issuer %q does not match %q%s", u, m.Issuer, issuer, hint)
+			}
+			m.Given = issuer
 		}
 		if m.JWKSURI == "" {
 			return nil, fmt.Errorf("%s: metadata has no jwks_uri", u)
@@ -388,4 +420,44 @@ func (f *Fetcher) Discover(ctx context.Context, issuer string, refresh bool) (*M
 		return &m, nil
 	}
 	return nil, fmt.Errorf("issuer metadata for %s: %w", issuer, errors.Join(errs...))
+}
+
+// SameIssuer reports whether two issuer URLs differ only in ways that
+// cannot change where their metadata is fetched from: the case of the
+// scheme and of an ASCII host name (RFC 3986 §6.2.2.1), a default port
+// written out or an empty port (§6.2.3), and one trailing "/" on the path,
+// which OIDC Discovery §4.1 and RFC 8414 §3.1 both remove before adding
+// the well-known suffix.  Anything else (other paths, percent-encoding,
+// dot segments, user info, a query or fragment, non-ASCII hosts) is a
+// different issuer.
+func SameIssuer(a, b string) bool {
+	ka, oka := issuerKey(a)
+	kb, okb := issuerKey(b)
+	return oka && okb && ka == kb
+}
+
+func issuerKey(s string) (string, bool) {
+	if strings.ContainsAny(s, "?#") {
+		return "", false
+	}
+	p, err := url.Parse(s)
+	if err != nil || p.User != nil || p.Opaque != "" || p.Host == "" {
+		return "", false
+	}
+	for i := range len(p.Host) {
+		if p.Host[i] >= 0x80 {
+			return "", false
+		}
+	}
+	port := p.Port()
+	switch {
+	case p.Scheme == "https" && port == "443", p.Scheme == "http" && port == "80":
+		port = ""
+	case p.Scheme != "https" && p.Scheme != "http":
+		return "", false
+	}
+	// url.Parse lower-cases the scheme already.
+	host := strings.ToLower(p.Hostname())
+	path := strings.TrimSuffix(p.EscapedPath(), "/")
+	return p.Scheme + " " + host + " " + port + " " + path, true
 }
