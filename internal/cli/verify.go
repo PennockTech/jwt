@@ -33,6 +33,7 @@ type policyOpts struct {
 
 func (p *policyOpts) register(fs *optSet) {
 	fs.Var(&p.algs, "alg", "accept only this `ALG` (repeatable or comma-separated); never widens what the key allows")
+	fs.choices("alg", ",", algChoices(func(*alg.Algorithm) bool { return true }))
 	fs.StringVar(&p.kid, "kid", "", "select keys by this `KID` instead of the header's kid")
 	fs.BoolVar(&p.allowNone, "allow-none", false, `accept unsigned tokens (alg "none")`)
 	fs.BoolVar(&p.allowWeak, "allow-weak-crypto", false, "accept keys below the minimum strength (eg RSA < 2048 bits, short HMAC secrets)")
@@ -77,12 +78,12 @@ type claimOpts struct {
 }
 
 func (c *claimOpts) register(fs *optSet) {
-	fs.DurationVar(&c.leeway, "leeway", 0, "clock skew allowance for exp and nbf, eg 30s")
+	fs.DurationVar(&c.leeway, "leeway", 0, "clock skew allowance for exp and nbf, a `DURATION` such as 30s")
 	fs.BoolVar(&c.ignoreExp, "ignore-exp", false, "do not fail expired tokens (debugging)")
 	fs.Var(&c.aud, "aud", "require aud to contain `AUD` (repeatable: any one suffices)")
 	fs.StringVar(&c.iss, "iss", "", "require iss to equal `ISS`")
 	fs.StringVar(&c.sub, "sub", "", "require sub to equal `SUB`")
-	fs.StringVar(&c.typ, "typ", "", `require the header typ, eg "at+jwt" (RFC 9068)`)
+	fs.StringVar(&c.typ, "typ", "", "require the header `TYP`, eg at+jwt (RFC 9068)")
 	fs.Var(&c.require, "require", "require `CLAIM` to be present (repeatable)")
 }
 
@@ -136,6 +137,9 @@ func runVerify(env *Env, args []string) int {
 	fs.Var(&caNames, "ca-name", "with --ca: the leaf certificate must be for `NAME`, a DNS name, IP address, URI (such as a SPIFFE ID) or email address (repeatable: any one)")
 	fs.BoolVar(&quiet, "quiet", false, "no token output; only the exit status and errors on stderr")
 	fs.alias('q', "quiet")
+	fs.complete("issuer-nkey-seed", "secret-files")
+	fs.complete("ca", "ca-files")
+	fs.operands(operandSpec{kind: "tokens", max: -1, stdin: true})
 	pos, err := fs.parse(args)
 	if err != nil {
 		return usageExit(err)

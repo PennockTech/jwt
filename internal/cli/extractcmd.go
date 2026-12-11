@@ -22,6 +22,7 @@ func runExtract(env *Env, args []string) int {
 	var asJSON bool
 	fs.BoolVar(&asJSON, "json", false, `print a JSON array of {"label", "token", "notes", "also"} instead`)
 	fs.alias('j', "json")
+	fs.operands(operandSpec{kind: "files", max: -1, stdin: true})
 	pos, err := fs.parse(args)
 	if err != nil {
 		return usageExit(err)

@@ -12,6 +12,9 @@ decode, verify and diff read tokens from:
   -x, --extract   find the tokens in any text: HTTP headers, curl -v
                   output, cookies, URLs, JSON (see "jwt help extract")
 
+The @ form is only for these token arguments: the other commands take a
+plain file name (jwt cert show FILE), and with -f or --creds so do these.
+
 A file or stdin may hold several tokens, one per line, and each is
 processed.  Surrounding whitespace and a leading "Bearer " are ignored.
 A command is always needed: "jwt decode TOKEN" (or "jwt show TOKEN"),

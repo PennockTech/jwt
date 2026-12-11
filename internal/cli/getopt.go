@@ -31,6 +31,13 @@ type optSet struct {
 	stderr        io.Writer
 	shortFor      map[string]rune // long name -> its short alias
 	longFor       map[rune]string // short alias -> long name
+
+	// For completion: see complete.go.
+	kinds     map[string]string   // option -> kind tag, where finer than its placeholder
+	choiceFor map[string][]choice // option -> the values it accepts
+	sepFor    map[string]string   // option -> separator of a list of values
+	operand   operandSpec
+	spec      *cmdSpec // in describe mode, where parse records the options
 }
 
 // errHelp is returned by parse after -h or --help printed the usage.
@@ -41,13 +48,17 @@ func newFlags(env *Env, cmd, synopsis string) *optSet {
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	return &optSet{
-		FlagSet:  fs,
-		cmd:      cmd,
-		synopsis: synopsis,
-		stdout:   env.Stdout,
-		stderr:   env.Stderr,
-		shortFor: map[string]rune{},
-		longFor:  map[rune]string{},
+		FlagSet:   fs,
+		cmd:       cmd,
+		synopsis:  synopsis,
+		stdout:    env.Stdout,
+		stderr:    env.Stderr,
+		shortFor:  map[string]rune{},
+		longFor:   map[rune]string{},
+		kinds:     map[string]string{},
+		choiceFor: map[string][]choice{},
+		sepFor:    map[string]string{},
+		spec:      env.describe,
 	}
 }
 
@@ -68,6 +79,10 @@ func isBoolFlag(f *flag.Flag) bool {
 // parse sets the options in args and returns the operands.  Errors are
 // reported on stderr already; the caller only needs usageExit.
 func (s *optSet) parse(args []string) ([]string, error) {
+	if s.spec != nil {
+		s.describeOpts()
+		return nil, errDescribe
+	}
 	var operands []string
 	seen := map[string]bool{}
 	// set sets an option given as shown (--name or -c).  An option that

@@ -29,10 +29,15 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - name: Install zsh (shell completion tests)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends zsh
       - name: Go vet
         run: go vet ./...
       - name: Go test
         run: go test -race ./...
+        env:
+          JWT_REQUIRE_SHELLS: ${{ runner.os != 'Windows' && '1' || '' }}
 
   runtime-secret:
     name: Test with GOEXPERIMENT=runtimesecret (release builds)

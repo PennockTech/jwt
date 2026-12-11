@@ -31,7 +31,10 @@ func (k *keyOpts) register(fs *optSet) {
 	fs.alias('k', "key")
 	fs.StringVar(&k.secretFile, "secret-file", "", "HMAC secret from `FILE` (exact bytes; see --secret-encoding)")
 	fs.StringVar(&k.secretEnv, "secret-env", "", "HMAC secret from environment variable `VAR`")
-	fs.StringVar(&k.secretEnc, "secret-encoding", "raw", "how the HMAC secret is written: raw, base64, base64url or hex")
+	fs.StringVar(&k.secretEnc, "secret-encoding", "raw", "how the HMAC secret is written (`ENCODING`): raw, base64, base64url or hex")
+	fs.choices("secret-encoding", "", plainChoices(secretEncodings...))
+	fs.complete("key", "key-files")
+	fs.complete("secret-file", "secret-files")
 	fs.BoolVar(&k.publicSecret, "dangerous-public-key-secret", false, "allow an HMAC secret that is a public key or certificate (the algorithm-confusion attack)")
 }
 
@@ -133,6 +136,9 @@ func publicKeyLike(b []byte) bool {
 	}
 	return nkeys.IsValidPublicKey(string(t))
 }
+
+// secretEncodings are the --secret-encoding values decodeSecret takes.
+var secretEncodings = []string{"raw", "base64", "base64url", "hex"}
 
 // decodeSecret decodes an HMAC secret into a new slice.  A raw secret is
 // used exactly, including any trailing newline; encoded forms ignore

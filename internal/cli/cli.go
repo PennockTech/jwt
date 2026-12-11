@@ -47,6 +47,10 @@ type Env struct {
 	// disables the HTTP cache.
 	CacheDir  func() (string, error)
 	WriteFile func(string, []byte) error
+
+	// describe, when set, makes commands describe themselves for
+	// completion instead of running: see complete.go.
+	describe *cmdSpec
 }
 
 type command struct {
@@ -71,6 +75,7 @@ func commands() []command {
 		{name: "cert", summary: "show certificates (PEM, DER, x5c) with thumbprints and pins", run: runCert},
 		{name: "time", summary: "convert times: epoch seconds, RFC 3339, durations from now", run: runTime},
 		{name: "base64url", aliases: []string{"b64u"}, summary: "base64url (or base64/PEM) encode and decode", run: runBase64},
+		{name: "completion", summary: "completion zsh|bash: write a shell completion script", run: runCompletion},
 		{name: "version", summary: "show version and features (--json for tools)", run: runVersion},
 		{name: "help", summary: "help [COMMAND|TOPIC]: a command's options, or a topic (jwt help topics)", run: runHelp},
 	}
@@ -89,6 +94,10 @@ func findCommand(name string) (command, bool) {
 // one it writes usage: to stdout when asked for help, else to stderr as a
 // usage error.
 func runSubcommand(env *Env, cmd string, args []string, usage string, subs map[string]func(*Env, []string) int) int {
+	if env.describe != nil {
+		describeSubcommands(env, subs)
+		return ExitOK
+	}
 	if len(args) > 0 {
 		if run, ok := subs[args[0]]; ok {
 			return run(env, args[1:])

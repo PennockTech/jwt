@@ -64,6 +64,44 @@ Offline, add `--bundle jwt_1.2.0.sigstore.json` (from the same release).
 Release binaries erase secrets from memory after use, on Linux. A plain
 `go install` does not; see [Memory erasure](#memory-erasure) to build with it.
 
+### Shell completion
+
+`jwt completion zsh` and `jwt completion bash` write completion scripts.
+Each script is generated with every command, option and value list in it,
+so pressing TAB never runs `jwt`: nothing on the command line reaches
+another process, and completion never touches the network.
+
+zsh gets native completion, with a description for every option and
+value: put the script on `$fpath` as `_jwt` before `compinit` runs, or
+load it into a running shell.
+
+```bash
+jwt completion zsh > ~/.zfunc/_jwt         # with fpath=(~/.zfunc $fpath)
+source <(jwt completion zsh)              # or, for this shell only
+```
+
+Each kind of value completes through a function `_jwt_type_TAG` (such as
+`_jwt_type_key_files`), defined only if it is not defined already, so you
+can replace one. While a kind completes, the argument field of the
+completion context is its tag, so `zstyle` can tell kinds apart:
+
+```zsh
+zstyle ':completion:*:*:jwt*:key-files:*' file-patterns \
+    '*.(pem|jwk|json|der|key)(-.):key-files:key\ file *(-/):directories'
+```
+
+bash needs version 4.2 or later (macOS's `/bin/bash` is older; its default
+shell is zsh):
+
+```bash
+jwt completion bash > ~/.local/share/bash-completion/completions/jwt
+```
+
+Token arguments complete as their forms: `-` for stdin, or `@` then a file
+name; after `-f` or `--creds`, plain file names. Commands that take a file
+(`cert show`, `jwk`, `hmac` and so on) complete plain file names, where `@`
+has no meaning.
+
 ## Quick start
 
 ```bash
@@ -122,6 +160,7 @@ private keys, seeds) are never accepted there at all. See
 | `time` | Convert times: epoch seconds, RFC 3339, durations from now. |
 | `hmac` | Compute or check an HMAC, as webhooks use; presets for GitHub, Stripe and Slack. |
 | `base64url` (`b64u`) | Encode or decode base64url (with `--std`, `--pad` and `--pem` for the other dialects). |
+| `completion zsh\|bash` | Write a shell completion script; see [Shell completion](#shell-completion). |
 | `version [--json]` | The version, and whether this build erases secrets from memory. |
 | `help [COMMAND\|TOPIC]` | A command's options (as `COMMAND -h`), or a topic. |
 
@@ -138,6 +177,8 @@ gives an envelope with only the payload); an option that the others would
 make meaningless is an error rather than silently ignored (`--raw --json`,
 `verify -q --jsonc`, `--no-cache` with nothing fetched). Commands with
 sub-commands always need one: `jwt cert show FILE`, `jwt jwks show URL`.
+`@FILE` is a form of token argument (`decode`, `verify`, `diff`); every
+other file name is given plainly.
 
 `decode` and `verify` share display options: `-H` hides the header,
 `--envelope` prints one `{"header":…,"payload":…}` object, `--raw` prints the

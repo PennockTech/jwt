@@ -195,9 +195,13 @@ func itemFromPair(kp nkeys.KeyPair, kind nkeys.Kind) (nkeyItem, error) {
 func runNKeyGen(env *Env, args []string) int {
 	fs := newFlags(env, "nkey gen", "ROLE [options]\n\nROLE is operator, account, user, server, cluster or curve.")
 	var algName, out, pubOut string
-	fs.StringVar(&algName, "alg", "", "Ed25519 (the default), ML-DSA-44, ML-DSA-65 or ML-DSA-87; X25519 (the default) or X-Wing+ML-DSA-44 for curve keys")
+	fs.StringVar(&algName, "alg", "", "the algorithm (`ALG`): Ed25519 (the default), ML-DSA-44, ML-DSA-65 or ML-DSA-87; X25519 (the default) or X-Wing+ML-DSA-44 for curve keys")
 	fs.StringVar(&out, "out", "", "write the seed to `FILE` (created 0600; never overwritten) instead of stdout")
 	fs.StringVar(&pubOut, "public-out", "", "write the public key to `FILE`")
+	fs.choices("alg", "", nkeyAlgChoices())
+	fs.complete("out", "output-files")
+	fs.complete("public-out", "output-files")
+	fs.operands(operandSpec{kind: "roles", max: 1, choices: roleChoices(true)})
 	pos, err := fs.parse(args)
 	if err != nil {
 		return usageExit(err)
@@ -263,6 +267,7 @@ func runNKeyPublic(env *Env, args []string) int {
 	fs := newFlags(env, "nkey public", "[--id] [NKEY|FILE|-]")
 	var wantID bool
 	fs.BoolVar(&wantID, "id", false, "print the ID (the hash ID for ML-DSA keys; the public key itself for Ed25519)")
+	fs.operands(operandSpec{kind: "nkeys", max: 1, stdin: true})
 	pos, err := fs.parse(args)
 	if err != nil {
 		return usageExit(err)
@@ -289,6 +294,7 @@ func runNKeyPublic(env *Env, args []string) int {
 
 func runNKeyInspect(env *Env, args []string) int {
 	fs := newFlags(env, "nkey inspect", "[NKEY|FILE|-]")
+	fs.operands(operandSpec{kind: "nkeys", max: 1, stdin: true})
 	pos, err := fs.parse(args)
 	if err != nil {
 		return usageExit(err)
@@ -335,7 +341,9 @@ func runNKeyExport(env *Env, args []string) int {
 	format.register(fs)
 	fs.BoolVar(&private, "private", false, "write private keys for seeds (default: public keys only)")
 	fs.StringVar(&out, "out", "", "write to `FILE` (created 0600; never overwritten) instead of stdout")
-	fs.StringVar(&kid, "kid", "", "kid for JWK output (default: the RFC 7638 thumbprint)")
+	fs.StringVar(&kid, "kid", "", "the `KID` for JWK output (default: the RFC 7638 thumbprint)")
+	fs.complete("out", "output-files")
+	fs.operands(operandSpec{kind: "nkey-files", max: 1, stdin: true})
 	pos, err := fs.parse(args)
 	if err != nil {
 		return usageExit(err)
@@ -412,9 +420,12 @@ func runNKeyImport(env *Env, args []string) int {
 	fs := newFlags(env, "nkey import", "--role ROLE [options] [FILE|-]")
 	var roleName, out string
 	var private bool
-	fs.StringVar(&roleName, "role", "", "nkey role: operator, account, user, server or cluster (required)")
+	fs.StringVar(&roleName, "role", "", "nkey `ROLE`: operator, account, user, server or cluster (required)")
 	fs.BoolVar(&private, "private", false, "write the seed of a private key (default: the public nkey)")
 	fs.StringVar(&out, "out", "", "write to `FILE` (created 0600; never overwritten) instead of stdout")
+	fs.choices("role", "", roleChoices(false))
+	fs.complete("out", "output-files")
+	fs.operands(operandSpec{kind: "key-files", max: 1, stdin: true})
 	pos, err := fs.parse(args)
 	if err != nil {
 		return usageExit(err)

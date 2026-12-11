@@ -53,8 +53,9 @@ func runCertShow(env *Env, args []string) int {
 		asPEM bool
 	)
 	d.registerFormat(fs)
-	fs.StringVar(&tz, "tz", "UTC", `time zone for times: "UTC", "local", or an IANA zone name`)
+	fs.StringVar(&tz, "tz", "UTC", "time `ZONE` for times: UTC, local, or an IANA zone name such as Europe/Berlin")
 	fs.BoolVar(&asPEM, "pem", false, "write the certificates as PEM: alone, or with the --jsonc or --json description")
+	fs.operands(operandSpec{kind: "cert-files", max: -1, stdin: true})
 	pos, err := fs.parse(args)
 	if err != nil {
 		return usageExit(err)
