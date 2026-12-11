@@ -168,6 +168,15 @@ func run(args []string, env *Env) int {
 	case a == "-h" || a == "--help":
 		usage(env.Stdout)
 		return ExitOK
+	case a == "--version":
+		// Undocumented: what people try first.  It is only "jwt version"
+		// with no options, so anything after it is an error rather than
+		// silently dropped.
+		if len(args) > 1 {
+			warnf(env, "--version takes nothing after it; for options, use 'jwt version' (see 'jwt help version')")
+			return ExitUsage
+		}
+		return runVersion(env, nil)
 	case keyLike(a):
 		warnf(env, "unknown command (value not shown): %v", errKeyLikeArg)
 	case strings.HasPrefix(a, "-") || strings.HasPrefix(a, "@") || strings.Count(a, ".") >= 2:

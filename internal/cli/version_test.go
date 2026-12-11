@@ -117,3 +117,21 @@ func TestHelpAlgorithms(t *testing.T) {
 		t.Error("the skill does not point to jwt help algorithms")
 	}
 }
+
+// TestVersionFlag: a bare "jwt --version" is "jwt version"; anything with
+// it is a usage error, so that no option is silently dropped.
+func TestVersionFlag(t *testing.T) {
+	want := newTestEnv("").run("version")
+	if want.code != ExitOK || want.stdout == "" {
+		t.Fatalf("version: %d %q", want.code, want.stderr)
+	}
+	if r := newTestEnv("").run("--version"); r != want {
+		t.Errorf("--version: %d %q %q, want %q", r.code, r.stdout, r.stderr, want.stdout)
+	}
+	for _, args := range [][]string{{"--json"}, {"-j"}, {"--sbom", "spdx"}, {"version"}, {"decode"}, {"--"}, {""}, {"--version"}} {
+		r := newTestEnv("").run(append([]string{"--version"}, args...)...)
+		if r.code != ExitUsage || r.stdout != "" || !strings.Contains(r.stderr, "jwt version") {
+			t.Errorf("--version %q: %d %q %q", args, r.code, r.stdout, r.stderr)
+		}
+	}
+}
