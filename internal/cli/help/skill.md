@@ -55,7 +55,8 @@ jwt help [COMMAND|TOPIC]
 
 Key sources for verify: `--key FILE` (JWK, JWK Set, PEM, DER),
 `--secret-file`/`--secret-env` (HMAC), `--jwks URL|FILE`, `--issuer URL`
-(OIDC discovery), `--ca FILE` with `--ca-name NAME` (the token's x5c
+(OIDC discovery; a trailing `/` or other respelling of the URL is noted,
+and the token's `iss` must match the metadata's spelling), `--ca FILE` with `--ca-name NAME` (the token's x5c
 chain). NATS JWTs need none, but then exit 8 unless
 `--issuer-nkey NKEY|FILE` or `--issuer-nkey-seed FILE` pins the issuer.
 
