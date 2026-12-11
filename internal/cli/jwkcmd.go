@@ -193,9 +193,12 @@ func runJWKSShow(env *Env, args []string) int {
 	var data []byte
 	switch {
 	case issuer != "":
-		m, err := f.Discover(context.Background(), issuer, false)
+		m, err := f.DiscoverGiven(context.Background(), issuer, false)
 		if err != nil {
 			return fs.failf(ExitKey, "%v", err)
+		}
+		if m.Given != "" {
+			warnf(env, "%s", respelled(m))
 		}
 		leading = append(leading, "issuer "+m.Issuer+": metadata from "+m.URL)
 		if len(m.SigningAlgs) > 0 {

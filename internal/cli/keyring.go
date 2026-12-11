@@ -34,8 +34,20 @@ func (r *remoteOpts) any() bool {
 	return len(r.jwks) > 0 || r.issuer != "" || r.issuerFromToken
 }
 
+// isURL reports whether an argument names a URL rather than a file.  The
+// scheme is case-insensitive (RFC 3986 §3.1), as it is to the fetcher.
 func isURL(s string) bool {
-	return strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "http://")
+	return hasPrefixFold(s, "https://") || hasPrefixFold(s, "http://")
+}
+
+func hasPrefixFold(s, prefix string) bool {
+	return len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix)
+}
+
+// respelled says that --issuer was given in another spelling than its
+// metadata's, and which one tokens must carry.
+func respelled(m *keysrc.Metadata) string {
+	return fmt.Sprintf("--issuer %q: its metadata spells it %q; using that, so a token's iss must match it exactly", m.Given, m.Issuer)
 }
 
 // remoteSet is one JWK Set URL and what it last yielded.
@@ -139,9 +151,12 @@ func (k *keyring) setup(ko *keyOpts, ro *remoteOpts) (issuer string, status []st
 		status = append(status, describeRemote(rs))
 	}
 	if ro.issuer != "" {
-		m, err := k.f.Discover(context.Background(), ro.issuer, false)
+		m, err := k.f.DiscoverGiven(context.Background(), ro.issuer, false)
 		if err != nil {
 			return "", nil, err
+		}
+		if m.Given != "" {
+			warnf(k.env, "%s", respelled(m))
 		}
 		status = append(status, fmt.Sprintf("issuer %s: metadata from %s", m.Issuer, m.URL))
 		rs, err := k.loadRemote(m.JWKSURI, false)
