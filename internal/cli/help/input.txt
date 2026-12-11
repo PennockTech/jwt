@@ -1,6 +1,6 @@
 Giving jwt a token
 
-decode and verify read tokens from:
+decode, verify and diff read tokens from:
 
   TOKEN           an argument: the token itself
   -               stdin (also the default, when stdin is not a terminal)
@@ -9,10 +9,13 @@ decode and verify read tokens from:
   -u URL ...      every argument is a URL to fetch, https only (--urls)
   --env VAR       an environment variable
   --creds FILE    the JWT block of a NATS-style creds file
+  -x, --extract   find the tokens in any text: HTTP headers, curl -v
+                  output, cookies, URLs, JSON (see "jwt help extract")
 
 A file or stdin may hold several tokens, one per line, and each is
 processed.  Surrounding whitespace and a leading "Bearer " are ignored.
-A bare token argument implies decode: "jwt TOKEN" is "jwt decode TOKEN".
+A command is always needed: "jwt decode TOKEN" (or "jwt show TOKEN"),
+never just "jwt TOKEN".
 
 Prefer stdin, @FILE or --env to a token argument: on most systems any
 user can read a command line with ps(1).  Secrets (HMAC keys, seeds,

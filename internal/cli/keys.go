@@ -35,6 +35,11 @@ func (k *keyOpts) register(fs *optSet) {
 	fs.BoolVar(&k.publicSecret, "dangerous-public-key-secret", false, "allow an HMAC secret that is a public key or certificate (the algorithm-confusion attack)")
 }
 
+// check refuses --secret-encoding with no secret to decode.
+func (k *keyOpts) check(fs *optSet) error {
+	return fs.needs("secret-encoding", "it says how an HMAC secret is written", "secret-file", "secret-env")
+}
+
 func (k *keyOpts) any() bool {
 	return len(k.keyFiles) > 0 || k.secretFile != "" || k.secretEnv != ""
 }

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"crypto/x509"
 	"fmt"
 	"maps"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"go.pennock.tech/jwt/jose/claims"
 	"go.pennock.tech/jwt/jose/jwk"
 	"go.pennock.tech/jwt/jose/jws"
+	"go.pennock.tech/jwt/jose/x5c"
 	"go.pennock.tech/jwt/nats"
 )
 
@@ -120,6 +122,7 @@ func runVerify(env *Env, args []string) int {
 		quiet bool
 
 		natsIssuerKeys, natsIssuerSeeds stringList
+		cas, caNames                    stringList
 	)
 	in.register(fs)
 	d.register(fs)
@@ -129,27 +132,42 @@ func runVerify(env *Env, args []string) int {
 	ro.register(fs)
 	fs.Var(&natsIssuerKeys, "issuer-nkey", "NATS: the issuer's full public `NKEY`, or a file of them (repeatable); must match iss")
 	fs.Var(&natsIssuerSeeds, "issuer-nkey-seed", "NATS: derive the issuer's public key from the nkey seed in `FILE` (repeatable); the seed is never shown")
+	fs.Var(&cas, "ca", "trust anchors: PEM certificates in `FILE` (repeatable); the token's x5c chain must lead to one, and its leaf certificate's key verifies")
+	fs.Var(&caNames, "ca-name", "with --ca: the leaf certificate must be for `NAME`, a DNS name, IP address, URI (such as a SPIFFE ID) or email address (repeatable: any one)")
 	fs.BoolVar(&quiet, "quiet", false, "no token output; only the exit status and errors on stderr")
 	fs.alias('q', "quiet")
 	pos, err := fs.parse(args)
 	if err != nil {
 		return usageExit(err)
 	}
-	if err := d.resolve(env); err != nil {
+	remote := ro.issuer != "" || ro.issuerFromToken || slices.ContainsFunc(ro.jwks, isURL)
+	err = firstErr(
+		in.check(fs, true, remote),
+		d.check(fs, true, quiet),
+		ko.check(fs),
+		noEffect(fs, "no-cache", !remote, "only key sets fetched by --jwks URL, --issuer or --issuer-from-token are cached"),
+		d.resolve(env),
+	)
+	if err != nil {
 		return fs.failf(ExitUsage, "%v", err)
 	}
 	if ro.issuer != "" && ro.issuerFromToken {
 		return fs.failf(ExitUsage, "--issuer and --issuer-from-token conflict")
 	}
+	if len(caNames) > 0 && len(cas) == 0 {
+		return fs.failf(ExitUsage, "--ca-name needs --ca")
+	}
 	vr := &verifier{
 		env:       env,
+		now:       func() time.Time { return d.now(env) },
 		co:        &co,
 		diagnose:  po.diagnose,
 		verbose:   in.verbose,
 		fromToken: ro.issuerFromToken,
 		// With no key source, only NATS tokens (which carry or name their
 		// issuer key) and --allow-none tokens can be verified.
-		noSources: !ko.any() && !ro.any(),
+		noSources: !ko.any() && !ro.any() && len(cas) == 0,
+		caNames:   caNames,
 		ring: &keyring{
 			f:        newFetcher(env, in.insecureHTTP, in.verbose, ro.noCache),
 			byIssuer: map[string][]*remoteSet{},
@@ -158,6 +176,18 @@ func runVerify(env *Env, args []string) int {
 	}
 	if vr.pol, err = po.policy(); err != nil {
 		return fs.failf(ExitUsage, "%v", err)
+	}
+	if len(cas) > 0 {
+		vr.roots = x509.NewCertPool()
+		for _, f := range cas {
+			data, err := readNamed(env, f)
+			if err != nil {
+				return fs.failf(exitCode(err, ExitKey), "--ca %v", err)
+			}
+			if _, err := x5c.LoadRoots(vr.roots, data, f); err != nil {
+				return fs.failf(ExitKey, "--ca %v", err)
+			}
+		}
 	}
 	if vr.issuerKeys, err = resolveIssuerKeys(env, natsIssuerKeys, natsIssuerSeeds); err != nil {
 		return fs.failf(exitCode(err, ExitKey), "%v", err)
@@ -172,10 +202,12 @@ func runVerify(env *Env, args []string) int {
 		co.iss = issuer
 	}
 
-	return eachToken(fs, env, &in, pos, func(t *jws.Token, label string, sep bool) (int, bool) {
-		v := &view{label: label, clock: describe.Clock{Now: env.Now(), Loc: d.loc, Leeway: co.leeway}}
+	return eachToken(fs, env, &in, pos, func(t *jws.Token, label string, notes []string, sep bool) (int, bool) {
+		v := &view{label: label, clock: describe.Clock{Now: d.now(env), Loc: d.loc, Leeway: co.leeway}}
 		v.header.Verifying, v.header.IgnoreUnknownCrit = true, po.ignoreUnknownCrit
 		v.status = append(v.status, setupStatus...)
+		v.status = append(v.status, d.atNote()...)
+		v.status = append(v.status, notes...)
 		rc := vr.check(t, v)
 		if quiet {
 			if rc != ExitOK {
@@ -199,14 +231,17 @@ func runVerify(env *Env, args []string) int {
 // verifier verifies tokens for one verify command.
 type verifier struct {
 	env        *Env
+	now        func() time.Time // token time: --at, or now
 	ring       *keyring
 	pol        jws.Policy
 	co         *claimOpts
 	issuerKeys []nats.IssuerKey
 	diagnose   bool
 	verbose    bool
-	fromToken  bool // --issuer-from-token
-	noSources  bool // no --key, --secret-*, --jwks or --issuer
+	fromToken  bool           // --issuer-from-token
+	noSources  bool           // no --key, --secret-*, --jwks, --issuer or --ca
+	roots      *x509.CertPool // --ca
+	caNames    []string       // --ca-name
 }
 
 // reportNotes writes the key ring's notes to stderr: always, or only with
@@ -254,6 +289,16 @@ func (vr *verifier) check(t *jws.Token, v *view) int {
 		kerr = errNoKeys
 	default:
 		keys, sets, kstatus, kerr = vr.ring.keys(t, vr.fromToken, vr.co.iss)
+		if kerr == nil && vr.roots != nil {
+			var k *jwk.Key
+			var st string
+			k, st, kerr = vr.x5cKey(t)
+			if kerr == nil && k != nil {
+				keys = append(keys, k)
+				kstatus = append(kstatus, st)
+				v.header.X5CVerified = st
+			}
+		}
 	}
 	v.status = append(v.status, kstatus...)
 	vr.reportNotes(false)
@@ -279,6 +324,44 @@ func (vr *verifier) check(t *jws.Token, v *view) int {
 		v.status = append(v.status, "UNTRUSTED ISSUER: the token named its own verification key, so this shows only that its iss signed it (exit 8); pin the issuer with --iss, or for NATS with --issuer-nkey or --issuer-nkey-seed, for exit 0")
 	}
 	return rc
+}
+
+// x5cKey verifies t's x5c chain against --ca and returns the leaf's key.
+// With other key sources a token without x5c is not an error: they may
+// verify it.
+func (vr *verifier) x5cKey(t *jws.Token) (*jwk.Key, string, error) {
+	keyErr := func(format string, args ...any) error {
+		return &jws.Error{Kind: jws.KindKey, Err: fmt.Errorf(format, args...)}
+	}
+	if len(t.Header.X5C) == 0 {
+		if len(vr.ring.static)+len(vr.ring.remotes) > 0 || vr.fromToken {
+			return nil, "", nil
+		}
+		return nil, "", keyErr("--ca: the token has no x5c certificate chain")
+	}
+	certs, err := x5c.Parse(t.Header.X5C)
+	if err != nil {
+		return nil, "", keyErr("%v", err)
+	}
+	if err := x5c.CheckThumbprints(t.Header.X5T, t.Header.X5TS256, certs[0]); err != nil {
+		return nil, "", keyErr("%v", err)
+	}
+	chain, err := x5c.Verify(certs, x5c.Options{Roots: vr.roots, Now: vr.now(), Names: vr.caNames})
+	if err != nil {
+		return nil, "", keyErr("x5c chain: %v", err)
+	}
+	k, err := jwk.FromGoKey(chain[0].PublicKey)
+	if err != nil {
+		return nil, "", keyErr("x5c leaf certificate: %v", err)
+	}
+	k.Source = "x5c leaf certificate " + chain[0].Subject.String()
+	st := fmt.Sprintf("x5c chain VERIFIED to %s (--ca)", chain[len(chain)-1].Subject)
+	if len(vr.caNames) > 0 {
+		st += "; leaf for " + strings.Join(x5c.Names(chain[0]), ", ")
+	} else {
+		st += "; no --ca-name, so any leaf these CAs issued is accepted"
+	}
+	return k, st, nil
 }
 
 // verifyOne verifies t with keys, records the outcome in v, and returns
@@ -315,7 +398,7 @@ func (vr *verifier) verifyOne(t *jws.Token, keys []*jwk.Key, v *view, extra []cl
 		}
 	}
 
-	fails := append(claims.Validate(t.Header.Typ, t.PayloadBytes, vr.co.expect(vr.env.Now())), extra...)
+	fails := append(claims.Validate(t.Header.Typ, t.PayloadBytes, vr.co.expect(vr.now())), extra...)
 	if len(fails) == 0 {
 		msg := "claims OK"
 		if !claims.IsClaimsSet(t.PayloadBytes) {

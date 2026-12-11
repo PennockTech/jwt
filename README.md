@@ -67,11 +67,11 @@ Release binaries erase secrets from memory after use, on Linux. A plain
 ## Quick start
 
 ```bash
-jwt "$TOKEN"                       # decode (never verifies; says so)
-pbpaste | jwt                      # a token on stdin
-jwt @token.txt                     # a token in a file
-jwt --env ACCESS_TOKEN             # a token in an environment variable
-jwt --creds user.creds             # the JWT block of a NATS creds file
+jwt show "$TOKEN"                  # decode (never verifies; says so)
+pbpaste | jwt show                 # a token on stdin
+jwt show @token.txt                # a token in a file
+jwt show --env ACCESS_TOKEN        # a token in an environment variable
+jwt show --creds user.creds        # the JWT block of a NATS creds file
 
 jwt verify --key issuer.pem @token.txt
 jwt verify --issuer https://accounts.example.com --aud my-client @id_token
@@ -81,14 +81,24 @@ jwt verify --secret-file hs.key @token
 jwt keygen --alg ML-DSA-65 --out key.jwk --public-out key.pub.jwk
 echo '{"sub":"alice"}' | jwt sign --key key.jwk --iat --exp 1h
 
+jwt verify --ca roots.pem --ca-name api.example.com @token   # x5c chains
+jwt verify --key issuer.pem --at 2026-12-01T09:00:00Z @token  # valid then?
+
+curl -sv https://api.example/ 2>&1 | jwt extract   # find the tokens in any text
+jwt show --extract headers.txt                     # ... and show each
+jwt diff @before.jwt @after.jwt                    # what changed, by path
+jwt cert show chain.pem                            # x5t, x5t#S256, pins, thumbprint
+jwt time 1796947200 -2h                            # epoch <-> RFC 3339
+jwt hmac --github --secret-file hook.key --expect "$SIG" body.json
+
 jwt jwks show --issuer https://accounts.example.com
 jwt jwk thumbprint key.pub.jwk
 jwt jwk convert --format pem key.pub.jwk
 jwt b64u -d <<< 'eyJhbGciOiJFZDI1NTE5In0'
 ```
 
-A bare token argument implies `decode`. With no arguments, `jwt` reads stdin
-unless stdin is a terminal.
+`show` is an alias of `decode`. A command is always needed: `jwt TOKEN`
+alone is an error, so that a token can never be mistaken for a command.
 
 **Keep tokens off the command line where you can:** other users can read it
 with `ps(1)`. Prefer `-` (stdin), `@FILE` or `--env VAR`. Secrets (HMAC keys,
@@ -101,11 +111,16 @@ private keys, seeds) are never accepted there at all. See
 |---|---|
 | `decode` (`show`) | Show the header and payload, annotated. Never verifies. JWEs show their header only. |
 | `verify` | Check the signature, then the claims. The token is still shown on failure, under the verdict; `-q` shows nothing but errors. |
+| `diff` | Compare two tokens member by member, with the path to each difference. |
+| `extract` | Find the tokens in HTTP headers, cookies, curl output, URLs or JSON. |
 | `sign` | Sign a payload from a file or stdin; print the compact token. |
 | `keygen` | Generate a key for any signing algorithm, as a JWK or PEM. |
 | `jwk thumbprint\|public\|convert` | RFC 7638 thumbprints; strip private material; convert between PEM and JWK. |
-| `jwks [show]` | Show a JWK Set from a file, a URL or an issuer, with each key annotated. |
+| `jwks show` | Show a JWK Set from a file, a URL or an issuer, with each key annotated. |
 | `nkey gen\|public\|inspect\|export\|import` | NATS nkeys: generate, derive public keys and IDs, describe, and convert to and from JWK or PEM. |
+| `cert show` | Show certificates (PEM, DER, or the x5c of a JWK, JWK Set or token) with their JOSE thumbprints and pins. |
+| `time` | Convert times: epoch seconds, RFC 3339, durations from now. |
+| `hmac` | Compute or check an HMAC, as webhooks use; presets for GitHub, Stripe and Slack. |
 | `base64url` (`b64u`) | Encode or decode base64url (with `--std`, `--pad` and `--pem` for the other dialects). |
 | `version [--json]` | The version, and whether this build erases secrets from memory. |
 | `help [COMMAND\|TOPIC]` | A command's options (as `COMMAND -h`), or a topic. |
@@ -118,12 +133,18 @@ Options follow getopt conventions. Long options take two dashes
 stack (`-qk FILE`),
 options may come after operands, and `--` ends them. An option that is not
 marked repeatable may be given only once: `--iss a --iss b` is an error, not
-"the last one wins".
+"the last one wins". Options that can work together do (`--envelope -H`
+gives an envelope with only the payload); an option that the others would
+make meaningless is an error rather than silently ignored (`--raw --json`,
+`verify -q --jsonc`, `--no-cache` with nothing fetched). Commands with
+sub-commands always need one: `jwt cert show FILE`, `jwt jwks show URL`.
 
 `decode` and `verify` share display options: `-H` hides the header,
 `--envelope` prints one `{"header":…,"payload":…}` object, `--raw` prints the
-exact decoded bytes, `--tz local|Zone` shows times in another zone, and
-`--time-field /json/pointer` marks more fields as timestamps.
+exact decoded bytes, `--tz local|Zone` shows times in another zone,
+`--time-field /json/pointer` marks more fields as timestamps, `--at TIME`
+judges times as at another moment (was the token valid when the request
+failed?), and `--extract` finds the tokens in any text.
 
 ## Verifying
 
@@ -136,6 +157,7 @@ exact decoded bytes, `--tz local|Zone` shows times in another zone, and
 | `--jwks URL\|FILE` | A JWK Set. |
 | `--issuer URL` | OpenID Connect Discovery, with RFC 8414 as a fallback. The metadata's `issuer` must equal the URL exactly, and the token's `iss` must match it. |
 | `--issuer-from-token` | Discovery driven by the token's own `iss`. This shows only that the issuer named in the token signed it: a good signature exits 8, not 0, unless `--iss` pins the issuer; then a token naming another issuer is refused before anything is fetched. |
+| `--ca FILE` | Trust anchors (PEM) for the token's `x5c` chain: the chain must lead to one, at the token time, and the leaf certificate's key verifies. `--ca-name NAME` requires the leaf to be for a DNS name, IP address, URI (a SPIFFE ID, say) or email address. `x5t` and `x5t#S256` must match the leaf. |
 | *(nothing)* | Works for NATS JWTs only (see [NATS](#nats)). |
 
 The rules:
@@ -158,7 +180,8 @@ The rules:
   `--require CLAIM` demands a claim. A payload that is not a JSON object
   (such as the RFC 9964 examples) is a JWS but not a JWT: it verifies with a
   `NO CLAIMS CHECKED` warning, unless claims were expected.
-- **`jku` and `x5u` are never followed.**
+- **`jku` and `x5u` are never followed**, and `x5c` is trusted only with
+  `--ca`.
 
 **`--diagnose`.** After a failure, this retries likely mistakes and reports
 any that would have verified: an HMAC secret with its trailing newline
@@ -169,13 +192,72 @@ key. It never accepts the token.
 0 means the signature verified against a key you chose and the claims are
 valid. 8 means the signature verified, but against a key that the token
 itself chose. Other codes separate malformed input, bad signatures, invalid
-claims, key problems and policy refusals. 1 is never used. `jwt help
+claims, key problems and policy refusals; 9 means `jwt diff` found a
+difference. 1 is never used. `jwt help
 exit-codes` lists them all.
 
 **Fetching.** Fetches are https only (`--insecure-http` overrides), capped
 at 1 MiB, and cached; `--no-cache` bypasses the cache. If a token's `kid` is
 missing from a cached key set, the set is refetched once, for key rotation.
 See [Fetching and caching](#fetching-and-caching) for the details.
+
+## Debugging
+
+**Recognized tokens.** `decode` and `verify` recognize, by their contents,
+Kubernetes service account tokens (legacy and projected), GitHub Actions
+OIDC tokens, SPIFFE JWT-SVIDs, OpenID Connect Back-Channel Logout tokens,
+Security Event Tokens (RFC 8417), and OAuth request objects (JAR, RFC 9101)
+and JARM responses. They explain those claims (a pod binding, what a GitHub
+`sub` admits, a SET's event types) and warn where a token breaks its
+profile's rules. Recognition says nothing about who signed a token. A token
+too big for a cookie (4096 bytes), a common header limit (8190) or Node.js
+(16384) gets a `SIZE` warning.
+
+**`jwt extract`** finds JWTs in any text: `curl -v` output, a browser's
+"Copy as cURL", raw HTTP headers, `Set-Cookie` and `Cookie` lines, URLs,
+form bodies and JSON. Each token is printed once, for piping to
+`jwt verify -`, with where it was found on stderr. Cookies split into chunks
+(`name.0`, `name.1`, …) are put back together, and a `base64-` prefix is
+decoded. `Set-Cookie` lines are checked: size, `Secure`, `HttpOnly`,
+`SameSite=None`, the `__Host-` and `__Secure-` prefix rules, and the
+cookie's lifetime against the token's `exp`. Values that are not JWTs are
+never printed. `show --extract` and `verify --extract` do the same and then
+show or verify each token.
+
+**`jwt diff A B`** compares two tokens member by member, and prints each
+difference with its path: a JSON Pointer (RFC 6901), or a jq path with
+`--jq-paths`. Arrays of strings and numbers (audiences, scopes, allow lists)
+are compared as sets, so a subject moved from an allow list to a deny list
+is one `moved` line. Time fields show the change in time; `--json` is for
+tools. The exit status is 0 if they are the same and 9 if they differ.
+
+```
+/payload/nats/pub/allow/0  moved to /payload/nats/pub/deny/0  "foo.>"
+/payload/exp  changed  1796947200 → 1796950800  // +1h: 2026-12-11T00:00:00Z → 2026-12-11T01:00:00Z
+```
+
+**`jwt cert show`** shows certificates from PEM, DER, or the `x5c` of a JWK,
+JWK Set or token, with the fingerprints people compare them by: `x5t#S256`
+and `x5t`, `pin-sha256` (the SPKI hash, as for curl's `--pinnedpubkey`),
+the RFC 7638 thumbprint of the key, and the SHA-256 that `openssl x509
+-fingerprint` prints. A chain is checked link by link. `--pem` writes the
+certificates out, to take a chain from a token for other tools. With
+`--jsonc` as well, each certificate's annotated description comes before
+its PEM block, and the output is still a PEM bundle; with `--json` as well,
+each JSON object gains a `pem` member.
+
+**`jwt time`** converts between epoch seconds, RFC 3339 and durations from
+now (`jwt time now 1796947200 -2h 2026-12-11T00:00:00Z`), and warns about a
+value that only makes sense as milliseconds.
+
+**`jwt hmac`** computes an HMAC, or checks one in constant time with
+`--expect` (exit 0, or 3). `--github`, `--stripe` and `--slack` build and
+read those services' webhook signature headers, timestamps included. The
+secret comes from `--secret-file` or `--secret-env`, never the command line.
+`--diagnose` reports which usual mistake explains a mismatch: a newline in
+the secret or the body, CRLF, a re-serialized JSON body, a secret that
+should be decoded, another hash. `--format` with `--expect` also prints the
+HMAC computed.
 
 ## Signing
 
@@ -396,6 +478,10 @@ algorithm, with Python's `cryptography` as an independent implementation
 The GitHub Actions in this repository are pinned by commit hash:
 `pinact run -u --min-age 7` updates them, and `zizmor` audits the workflows
 (CI runs it too).
+
+[FUTURE.md](FUTURE.md) lists ideas left for later (bound tokens, gateway
+profiles, JWE decryption, SD-JWT, HAR files), and the rule for what is in
+scope.
 
 ### Releasing
 

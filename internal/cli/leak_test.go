@@ -120,6 +120,20 @@ func TestNoSecretLeaks(t *testing.T) {
 		{"decode", "-f", f["ed.pem"]},
 		{"decode", "--env", "SEED"},
 		{"verify", "--env", "HMAC"},
+		{"hmac", "--secret-file", f["secret"], f["payload"]},
+		{"hmac", "--secret-file", f["secret"], "--expect", "sha256=00", f["payload"]},
+		{"hmac", "--github", "--secret-file", f["secret"], "--expect", "sha256=" + strings.Repeat("ab", 32), "--diagnose", f["payload"]},
+		{"hmac", "--secret-file", f["secret"], "--secret-encoding", "hex", f["payload"]},
+		{"hmac", "--secret-file", f["oct.jwk"], f["payload"]},
+		{"hmac", "--secret-file", f["ed.pem"], f["payload"]},
+		{"hmac", "--secret-file", f["acct.nk"], "--expect", strings.Repeat("cd", 32), "--diagnose", f["payload"]},
+		{"cert", "show", f["ed.pem"]},
+		{"cert", "show", f["ec.jwk"]},
+		{"cert", "show", f["user.creds"]},
+		{"cert", "show", f["acct.nk"]},
+		{"cert", "show", "--pem", f["ec.jwks"]},
+		{"verify", "--ca", f["ed.pem"], esTok},
+		{"verify", "--ca", f["ec.jwk"], esTok},
 		{"jwk", "thumbprint", f["oct.jwk"]},
 		{"jwk", "thumbprint", f["ec.jwk"]},
 		{"jwk", "public", f["ec.jwk"]},
@@ -128,9 +142,9 @@ func TestNoSecretLeaks(t *testing.T) {
 		{"jwk", "public", f["broken.pem"]},
 		{"jwk", "public", f["broken.jwk"]},
 		{"jwk", "convert", "--format", "pem", f["ec.jwk"]},
-		{"jwks", f["oct.jwks"]},
-		{"jwks", "--json", f["ec.jwks"]},
-		{"jwks", f["ec.jwk"]},
+		{"jwks", "show", f["oct.jwks"]},
+		{"jwks", "show", "--json", f["ec.jwks"]},
+		{"jwks", "show", f["ec.jwk"]},
 		{"nkey", "public", f["acct.nk"]},
 		{"nkey", "public", "--id", f["pq.nk"]},
 		{"nkey", "inspect", f["acct.nk"]},
@@ -187,7 +201,10 @@ func TestNoSecretLeaks(t *testing.T) {
 			[]string{"decode", s},
 			[]string{"decode", "--env", s},
 			[]string{"jwk", "public", s},
+			[]string{"jwks", "show", s},
 			[]string{"jwks", s},
+			[]string{"cert", "show", s},
+			[]string{"cert", s},
 			[]string{"nkey", "inspect", s},
 			[]string{"sign", "--key", s, f["payload"]},
 			[]string{"sign", "--key", f["ec.jwk"], "--alg", s, f["payload"]},
@@ -208,10 +225,26 @@ func TestNoSecretLeaks(t *testing.T) {
 			[]string{"help", s},
 		)
 	}
+	// extract prints tokens only: never a cookie, header or body value that
+	// is not one, nor key material in the text it scans.
+	cookieFile := filepath.Join(t.TempDir(), "curl.txt")
+	if err := os.WriteFile(cookieFile, []byte("> Cookie: sid="+hmac+"; tok="+hsTok+"\n> X-Api-Key: "+hmac+"\n"+
+		"< Set-Cookie: __Host-sid="+hmac+"; Path=/x\n"+creds+"\n"+pemText+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{cookieFile, f["user.creds"], f["acct.nk"], f["ed.pem"], f["oct.jwks"], f["two.nk"]} {
+		cases = append(cases,
+			[]string{"extract", file},
+			[]string{"extract", "--json", file},
+			[]string{"decode", "--extract", "@" + file},
+			[]string{"verify", "--extract", "--secret-file", f["secret"], "@" + file},
+		)
+	}
 	// A URL with a password, without its scheme.
 	pw := "alice:leak-password-123@example.com"
 	secrets = append(secrets, "leak-password-123")
 	cases = append(cases,
+		[]string{"jwks", "show", pw},
 		[]string{"jwks", pw},
 		[]string{"verify", "--jwks", pw, hsTok},
 		[]string{"verify", "--issuer", pw, hsTok},

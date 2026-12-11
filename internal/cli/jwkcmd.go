@@ -138,11 +138,20 @@ func redactPrivate(path jsonc.Path, raw jsontext.Value) jsontext.Value {
 // privateMembers are JWK members that hold private or secret material.
 var privateMembers = map[string]bool{"d": true, "p": true, "q": true, "dp": true, "dq": true, "qi": true, "oth": true, "k": true, "priv": true}
 
+const jwksUsage = `Usage: jwt jwks show [options] URL|FILE|-
+       jwt jwks show [options] --issuer URL
+
+show prints a JWK Set with each key annotated; see 'jwt help jwks show'.
+`
+
 func runJWKS(env *Env, args []string) int {
-	if len(args) > 0 && args[0] == "show" {
-		args = args[1:]
-	}
-	fs := newFlags(env, "jwks", "[show] [options] URL|FILE|-  |  jwt jwks [show] [options] --issuer URL")
+	return runSubcommand(env, "jwks", args, jwksUsage, map[string]func(*Env, []string) int{
+		"show": runJWKSShow,
+	})
+}
+
+func runJWKSShow(env *Env, args []string) int {
+	fs := newFlags(env, "jwks show", "[options] URL|FILE|-  |  jwt jwks show [options] --issuer URL")
 	var (
 		d                       displayOpts
 		issuer                  string
@@ -165,6 +174,14 @@ func runJWKS(env *Env, args []string) int {
 	}
 	if (issuer != "") == (len(pos) == 1) || len(pos) > 1 {
 		return fs.failf(ExitUsage, "give one URL or FILE, or --issuer URL")
+	}
+	local := issuer == "" && !isURL(pos[0])
+	if err := firstErr(
+		noEffect(fs, "insecure-http", local, "it allows http:// URLs, and a file is read"),
+		noEffect(fs, "verbose", local, "it reports fetches, and a file is read"),
+		noEffect(fs, "no-cache", local, "it is for fetched key sets, and a file is read"),
+	); err != nil {
+		return fs.failf(ExitUsage, "%v", err)
 	}
 	f := newFetcher(env, insecure, verbose, noCC)
 	var leading []string

@@ -217,7 +217,7 @@ func TestJWKSShow(t *testing.T) {
 		`{"kty":"QUANTUM","kid":"future"},` +
 		`{"kty":"EC","crv":"P-256","use":"enc","x":"f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU","y":"x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0"}]}`
 	files := map[string][]byte{"set.json": []byte(set)}
-	r := runMem(t, files, "", "jwks", "-c", "set.json")
+	r := runMem(t, files, "", "jwks", "show", "-c", "set.json")
 	if r.code != ExitOK {
 		t.Fatalf("%d %s", r.code, r.stderr)
 	}

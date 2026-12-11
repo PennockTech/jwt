@@ -30,6 +30,7 @@ type Header struct {
 	X5U     string          `json:"x5u,omitempty"`
 	X5C     []string        `json:"x5c,omitempty"`
 	X5T     string          `json:"x5t,omitempty"`
+	X5TS256 string          `json:"x5t#S256,omitempty"`
 	JWK     jsontext.Value  `json:"jwk,omitempty"`
 	Unknown jsontext.Value  `json:",unknown"`
 	present map[string]bool `json:"-"`

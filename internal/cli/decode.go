@@ -16,16 +16,16 @@ func runDecode(env *Env, args []string) int {
 	if err != nil {
 		return usageExit(err)
 	}
-	if err := d.resolve(env); err != nil {
+	if err := firstErr(in.check(fs, false, false), d.check(fs, false, false), d.resolve(env)); err != nil {
 		return fs.failf(ExitUsage, "%v", err)
 	}
-	return eachToken(fs, env, &in, pos, func(t *jws.Token, label string, sep bool) (int, bool) {
-		v := &view{label: label, clock: describe.Clock{Now: env.Now(), Loc: d.loc}}
+	return eachToken(fs, env, &in, pos, func(t *jws.Token, label string, notes []string, sep bool) (int, bool) {
+		v := &view{label: label, clock: describe.Clock{Now: d.now(env), Loc: d.loc}}
 		summary := "signature NOT verified (decode only)"
 		if label != "" {
 			summary = label + ": " + summary
 		}
-		v.leading = []string{summary}
+		v.leading = append(append([]string{summary}, d.atNote()...), notes...)
 		if !t.JWE && nats.V1(t) {
 			v.status = append(v.status, nats.V1Warning)
 		}
