@@ -573,8 +573,8 @@ The GitHub Actions in this repository are pinned by commit hash:
 (CI runs it too).
 
 [FUTURE.md](FUTURE.md) lists what is planned for v0.3.0, ideas left for later
-(bound tokens, gateway profiles, ACME, JWE decryption, SD-JWT, HAR files),
-and the rule for what is in scope.
+(bound tokens, gateway profiles, JWE decryption, SD-JWT, HAR files), what
+has no current plans, and the rule for what is in scope.
 
 ### Releasing
 

@@ -34,50 +34,56 @@ Small gaps found by comparing `jwt` with go-jose:
 - **Expected `jti`**: a value to match exactly, as `--iss` and `--sub` do.
   Today `--require jti` only demands that it is present.
 
-## ACME
+## ACME (planned)
 
-Anything ACME (RFC 8555) needs is probably in scope, for debugging captured
-requests. None of it is encryption. ACME requests are JWSs in the flattened
-JSON serialization (RFC 7515 §7.2.2), never compact, with only a protected
-header: `alg`, `nonce`, `url`, and either `jwk` (new accounts, revocation
-by certificate key) or `kid` (the account URL). External account binding
-nests an HMAC-signed JWS over the account key in the payload, and key
-rollover nests a JWS signed by the new key. POST-as-GET has an empty
-payload, which is not a detached one. Challenges use the key's RFC 7638
-SHA-256 thumbprint. So this would need:
+Everything that the ACME specifications and drafts use is planned, for
+debugging what a client sends and a CA returns. None of it is encryption,
+and `jwt` will not become an ACME client: fetching nonces and talking to a
+CA stay out of scope.
 
-- decoding and verifying the flattened JSON serialization, refusing an
-  unprotected header;
-- verifying with the embedded `jwk` as the key that the token chose
-  (exit 8), as for NATS tokens that carry their issuer's key;
-- showing and verifying the nested JWSs.
+- **Requests** (RFC 8555 §6.2): JWSs in the flattened JSON serialization
+  (RFC 7515 §7.2.2), never compact, with only a protected header: `alg`,
+  `nonce`, `url`, and either `jwk` (new accounts, revocation by certificate
+  key) or `kid` (the account URL). Decode and verify these, refusing an
+  unprotected header, `none` and MACs. A `jwk` is the key that the request
+  chose, so a good signature exits 8, as for NATS tokens that carry their
+  issuer's key; `--key` pins it for 0. POST-as-GET has an empty payload,
+  which is not a detached one.
+- **Nested JWSs**: external account binding (§7.3.4) is an HMAC-signed JWS
+  over the account key, inside the payload; key rollover (§7.3.5) is a JWS
+  signed by the new key. Show and verify the inner JWS, and check that it
+  binds the outer one (same `url`, the account key or `kid`).
+- **Key authorizations** (§8.1): `token.thumbprint`, with the account key's
+  RFC 7638 SHA-256 thumbprint, and the values each challenge derives from
+  it: the dns-01 TXT record (base64url SHA-256), the http-01 response, and
+  the tls-alpn-01 `acmeIdentifier` certificate extension (RFC 8737), which
+  `jwt cert show` should recognise.
+- **Identifiers and extensions** whose objects carry JOSE or certificate
+  data: IP identifiers (RFC 8738), STAR (RFC 8739), email (RFC 8823),
+  delegation (RFC 9115), subdomains (RFC 9444), authority tokens
+  (RFC 9447, RFC 9448 TNAuthList: these are JWTs), renewal information
+  (RFC 9773: the ARI certificate ID, base64url of the AKI and serial,
+  which `jwt cert show` could print), and `.onion` names (RFC 9799).
+- **Drafts**, followed as they progress: profiles, dns-persist-01 and
+  device-attest-01. device-attest-01 carries WebAuthn attestation in CBOR,
+  so how much of it fits needs deciding when it gets that far.
 
-Building and sending requests (fetching nonces, talking to a CA) would make
-`jwt` an ACME client, which is out of scope.
+## No current plans to implement
 
-## Signing with keys held elsewhere
-
-Probably out of scope: KMS, HSM and agent signing pull in large dependency
-chains (cloud SDKs) or cgo (PKCS #11), and release binaries are built
-without cgo. It could come back if a small route does the job, such as an
-external command that is given the signing input and prints the signature
-(`jwt sign` already verifies every token before printing it, so a wrong
-signature cannot get out), or `ssh-agent` through `golang.org/x/crypto`,
-which reaches keys in YubiKeys, the Secure Enclave and password managers
-for Ed25519, ECDSA and RS256/RS512.
-
-## Bound tokens
-
-Tokens bound to something else, and the checks that tie them together:
-
-- **`at_hash` and `c_hash`** (OpenID Connect Core): check
-  an ID token's hash of its access token or authorization code, given that
-  token or code (from a file or stdin, never argv).
-- **DPoP** (RFC 9449): verify a DPoP proof (`typ: dpop+jwt`) against its
-  embedded `jwk`, check `htm`, `htu`, `iat` and `ath`, and that an access
-  token's `cnf.jkt` is the proof key's thumbprint.
-- **mTLS-bound tokens** (RFC 8705): check `cnf.x5t#S256` against a client
-  certificate.
+- **Unencoded payloads** (`b64: false`, RFC 7797). The main user was UK
+  Open Banking's detached `x-jws-signature`, which dropped it in v3.1.4
+  because libraries disagreed about it. Tokens with it are refused, as
+  today.
+- **KMS, HSM and agent signing**, except through an external command (given
+  the signing input, printing the signature; `jwt sign` already verifies
+  every token before printing it, so a wrong signature cannot get out) or,
+  possibly, the `ssh-agent` protocol through `golang.org/x/crypto` (Ed25519,
+  ECDSA and RS256/RS512; keys in YubiKeys, the Secure Enclave and password
+  managers). Cloud SDKs bring large dependency chains and PKCS #11 needs
+  cgo, which release builds do not use.
+- **Thumbprints with any hash but SHA-256**, unless a post-quantum
+  replacement is standardised. ACME, DPoP, SIOPv2 and RFC 9278 thumbprint
+  URIs all use SHA-256.
 
 ## Gateway profiles (a possible v0.3.0)
 
