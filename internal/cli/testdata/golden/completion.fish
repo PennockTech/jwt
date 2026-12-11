@@ -98,6 +98,7 @@ function __jwt_spec
         case 'verify'
             __jwt_opt '' '--alg' 'algorithms 1 ,' 1 'accept only this ALG'
             __jwt_opt '' '--allow-none' '' 0 'accept unsigned tokens'
+            __jwt_opt '' '--allow-private-hosts' '' 0 'let --issuer-from-token fetch from loopback, private and link-local hosts'
             __jwt_opt '' '--allow-weak-crypto' '' 0 'accept keys below the minimum strength'
             __jwt_opt '' '--at' 'times' 0 'judge times as at TIME, not now: was the token valid then?'
             __jwt_opt '' '--aud' 'audiences' 1 'require aud to contain AUD'
