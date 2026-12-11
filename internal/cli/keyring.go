@@ -18,6 +18,7 @@ type remoteOpts struct {
 	jwks            stringList
 	issuer          string
 	issuerFromToken bool
+	allowPrivate    bool
 	noCache         bool
 }
 
@@ -27,6 +28,7 @@ func (r *remoteOpts) register(fs *optSet) {
 	fs.StringVar(&r.issuer, "issuer", "", "OIDC/OAuth issuer `URL`: discover its jwks_uri; the token's iss must match (unless --iss)")
 	fs.complete("issuer", "issuer-urls")
 	fs.BoolVar(&r.issuerFromToken, "issuer-from-token", false, "discover keys from the token's own iss (shows only that the named issuer signed it)")
+	fs.BoolVar(&r.allowPrivate, "allow-private-hosts", false, "let --issuer-from-token fetch from loopback, private and link-local hosts")
 	fs.BoolVar(&r.noCache, "no-cache", false, "do not read or write the HTTP cache")
 }
 
@@ -52,6 +54,7 @@ func respelled(m *keysrc.Metadata) string {
 
 // remoteSet is one JWK Set URL and what it last yielded.
 type remoteSet struct {
+	f         *keysrc.Fetcher
 	url       string
 	keys      []*jwk.Key
 	cached    bool
@@ -61,7 +64,11 @@ type remoteSet struct {
 // keyring holds the keys for a verify run: static keys from files and
 // secrets, plus JWK Sets fetched by URL.
 type keyring struct {
-	f       *keysrc.Fetcher
+	f *keysrc.Fetcher
+	// tf fetches for --issuer-from-token when --iss does not pin the
+	// issuer: the token chose the host, so unless --allow-private-hosts,
+	// it may not be the local machine or network.
+	tf      *keysrc.Fetcher
 	static  []*jwk.Key
 	remotes []*remoteSet
 	// byIssuer caches --issuer-from-token lookups.
@@ -84,15 +91,15 @@ func newFetcher(env *Env, insecureHTTP, verbose, noCache bool) *keysrc.Fetcher {
 }
 
 // loadRemote fetches a JWK Set, recording it in the ring.
-func (k *keyring) loadRemote(u string, refresh bool) (*remoteSet, error) {
-	set, doc, err := k.f.JWKS(context.Background(), u, refresh)
+func (k *keyring) loadRemote(f *keysrc.Fetcher, u string, refresh bool) (*remoteSet, error) {
+	set, doc, err := f.JWKS(context.Background(), u, refresh)
 	if err != nil {
 		return nil, err
 	}
 	for _, s := range set.Skipped {
 		k.notes = append(k.notes, "JWKS <"+u+">: skipped "+s)
 	}
-	rs := &remoteSet{url: u, cached: doc.Cached, refreshed: refresh}
+	rs := &remoteSet{f: f, url: u, cached: doc.Cached, refreshed: refresh}
 	rs.keys = k.setKeys("JWKS <"+u+">", set.Keys)
 	return rs, nil
 }
@@ -143,7 +150,7 @@ func (k *keyring) setup(ko *keyOpts, ro *remoteOpts) (issuer string, status []st
 			k.static = append(k.static, k.setKeys(j, set.Keys)...)
 			continue
 		}
-		rs, err := k.loadRemote(j, false)
+		rs, err := k.loadRemote(k.f, j, false)
 		if err != nil {
 			return "", nil, err
 		}
@@ -159,7 +166,7 @@ func (k *keyring) setup(ko *keyOpts, ro *remoteOpts) (issuer string, status []st
 			warnf(k.env, "%s", respelled(m))
 		}
 		status = append(status, fmt.Sprintf("issuer %s: metadata from %s", m.Issuer, m.URL))
-		rs, err := k.loadRemote(m.JWKSURI, false)
+		rs, err := k.loadRemote(k.f, m.JWKSURI, false)
 		if err != nil {
 			return "", nil, err
 		}
@@ -197,11 +204,15 @@ func (k *keyring) keys(t *jws.Token, fromToken bool, wantIss string) ([]*jwk.Key
 		status = append(status, fmt.Sprintf("WARNING: KEYS CHOSEN BY THE TOKEN: discovered from its own iss %q (--issuer-from-token); this shows only that that issuer signed it", iss))
 		rss, ok := k.byIssuer[iss]
 		if !ok {
-			m, err := k.f.Discover(context.Background(), iss, false)
+			f := k.f
+			if wantIss == "" && k.tf != nil {
+				f = k.tf
+			}
+			m, err := f.Discover(context.Background(), iss, false)
 			if err != nil {
 				return nil, nil, status, &jws.Error{Kind: jws.KindKey, Err: err}
 			}
-			rs, err := k.loadRemote(m.JWKSURI, false)
+			rs, err := k.loadRemote(f, m.JWKSURI, false)
 			if err != nil {
 				return nil, nil, status, &jws.Error{Kind: jws.KindKey, Err: err}
 			}
@@ -227,7 +238,7 @@ func (k *keyring) refresh(sets []*remoteSet) (bool, error) {
 		if !rs.cached || rs.refreshed {
 			continue
 		}
-		n, err := k.loadRemote(rs.url, true)
+		n, err := k.loadRemote(rs.f, rs.url, true)
 		if err != nil {
 			return did, err
 		}

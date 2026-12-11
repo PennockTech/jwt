@@ -120,7 +120,7 @@ func TestVerifyRemote(t *testing.T) {
 	})
 	t.Run("issuer from token is not respelled", func(t *testing.T) {
 		slashed := mldsaToken(t, "", `{"iss":"`+p.srv.URL+`/","sub":"s"}`)
-		r := runRemote(t, p, t.TempDir(), "verify", "-q", "--issuer-from-token", slashed)
+		r := runRemote(t, p, t.TempDir(), "verify", "-q", "--issuer-from-token", "--allow-private-hosts", slashed)
 		if r.code != ExitKey || !strings.Contains(r.stderr, "spelled differently") {
 			t.Fatalf("got %d\n%s", r.code, r.stderr)
 		}
@@ -144,12 +144,32 @@ func TestVerifyRemote(t *testing.T) {
 		}
 	})
 	t.Run("issuer from token", func(t *testing.T) {
-		r := runRemote(t, p, t.TempDir(), "verify", "--issuer-from-token", tok)
+		r := runRemote(t, p, t.TempDir(), "verify", "--issuer-from-token", "--allow-private-hosts", tok)
 		if r.code != ExitUntrusted || !strings.Contains(r.stderr, "WARNING: KEYS CHOSEN BY THE TOKEN") {
 			t.Fatalf("got %d\n%s", r.code, r.stderr)
 		}
 		if r := runRemote(t, p, t.TempDir(), "verify", "-q", "--issuer-from-token", "--iss", p.srv.URL, tok); r.code != ExitOK {
 			t.Fatalf("pinned with --iss: got %d\n%s", r.code, r.stderr)
+		}
+	})
+	t.Run("issuer from token refuses private hosts", func(t *testing.T) {
+		// The test server is on 127.0.0.1: a token may not send us there
+		// unless --iss pins it or --allow-private-hosts allows it.
+		p.mu.Lock()
+		before := p.hits["/.well-known/openid-configuration"]
+		p.mu.Unlock()
+		r := runRemote(t, p, t.TempDir(), "verify", "-q", "--issuer-from-token", tok)
+		p.mu.Lock()
+		after := p.hits["/.well-known/openid-configuration"]
+		p.mu.Unlock()
+		if r.code != ExitKey || !strings.Contains(r.stderr, "refusing non-public address 127.0.0.1") || after != before {
+			t.Fatalf("got %d, %d discovery requests\n%s", r.code, after-before, r.stderr)
+		}
+		if r := runRemote(t, p, t.TempDir(), "verify", "-q", "--issuer-from-token", "--iss", p.srv.URL, "--allow-private-hosts", tok); r.code != ExitUsage {
+			t.Fatalf("--allow-private-hosts with --iss: got %d\n%s", r.code, r.stderr)
+		}
+		if r := runRemote(t, p, t.TempDir(), "verify", "-q", "--issuer", p.srv.URL, "--allow-private-hosts", tok); r.code != ExitUsage {
+			t.Fatalf("--allow-private-hosts with --issuer: got %d\n%s", r.code, r.stderr)
 		}
 	})
 	t.Run("issuer from token ruled out by iss", func(t *testing.T) {
