@@ -19,6 +19,6 @@ for l in $out
     string replace -- \t ' -- ' $l
 end
 for l in $out
-    string match -q -- '*'\t'?*' $l
+    string match -qr -- '\t.' $l
     and printf '#d %s\n' (string split -m1 -- \t $l)[2]
 end | sort -u
