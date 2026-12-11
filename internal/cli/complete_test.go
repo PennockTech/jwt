@@ -214,10 +214,11 @@ func TestCompletionCommand(t *testing.T) {
 		out  string
 	}{
 		{[]string{"completion"}, ExitUsage, ""},
-		{[]string{"completion", "fish"}, ExitUsage, ""},
+		{[]string{"completion", "tcsh"}, ExitUsage, ""},
 		{[]string{"completion", "zsh", "bash"}, ExitUsage, ""},
 		{[]string{"completion", "zsh"}, ExitOK, "#compdef jwt"},
 		{[]string{"completion", "bash"}, ExitOK, "complete -F _jwt jwt"},
+		{[]string{"completion", "fish"}, ExitOK, "complete -c jwt -f -a '(__jwt_complete)'"},
 	} {
 		r := runCLI(t, "", false, nil, c.args...)
 		if r.code != c.code || !strings.Contains(r.stdout, c.out) {
@@ -226,6 +227,7 @@ func TestCompletionCommand(t *testing.T) {
 	}
 	golden(t, "completion.zsh", runCLI(t, "", false, nil, "completion", "zsh").stdout)
 	golden(t, "completion.bash", runCLI(t, "", false, nil, "completion", "bash").stdout)
+	golden(t, "completion.fish", runCLI(t, "", false, nil, "completion", "fish").stdout)
 }
 
 func TestShortDesc(t *testing.T) {
@@ -284,7 +286,7 @@ var shellCases = []completionCase{
 	{"jwt decode --tz U", []string{"UTC"}, nil},
 	{"jwt decode --j", []string{"--json", "--jsonc"}, []string{"--key"}},
 	{"jwt b64u --w", []string{"--wrap"}, nil},
-	{"jwt completion ", []string{"zsh", "bash"}, nil},
+	{"jwt completion ", []string{"zsh", "bash", "fish"}, nil},
 	{"jwt help ", []string{"decode", "exit-codes"}, nil},
 	{"jwt help nkey ", []string{"gen"}, nil},
 	{"jwt diff a b -", nil, []string{"@"}},
@@ -509,4 +511,54 @@ func TestAtFileHint(t *testing.T) {
 	if strings.Contains(r.stderr, "plain file name") {
 		t.Errorf("hint without the plain file: %s", r.stderr)
 	}
+}
+
+func TestCompletionFish(t *testing.T) {
+	fish := shellOrSkip(t, "fish")
+	dir := completionDir(t)
+	scripts := t.TempDir()
+	script := writeScript(t, scripts, "jwt.fish", "fish")
+	if out, err := exec.Command(fish, "--no-execute", script).CombinedOutput(); err != nil {
+		t.Fatalf("fish --no-execute: %v\n%s", err, out)
+	}
+	capture, _ := filepath.Abs("testdata/completion/capture.fish")
+	run := func(script, line string) []string {
+		return captureLines(t, dir, fish, "--no-config", capture, script, line)
+	}
+	cases := append(slices.Clone(shellCases),
+		// fish shows a description beside each match.
+		completionCase{"jwt dec", []string{"#d show a token's header and claims (never verifies)"}, nil},
+		completionCase{"jwt verify --key ", []string{"#d key file (JWK, JWK Set, PEM or DER)"}, nil},
+		completionCase{"jwt verify -", []string{"-k", "--key", "#d key FILE: JWK, JWK Set, PEM or DER"}, nil},
+		completionCase{"jwt verify -q -", []string{"--alg", "-k"}, []string{"-q", "--quiet"}},
+		completionCase{"jwt verify --quiet -", []string{"--alg"}, []string{"-q", "--quiet"}},
+		completionCase{"jwt verify --alg ES", []string{"#d ECDSA P-256"}, nil},
+		completionCase{"jwt decode ", []string{"#d standard input", "#d @FILE, a file of tokens"}, nil},
+		completionCase{"jwt verify --env HOMEV", []string{"HOMEVAR"}, nil},
+		completionCase{"jwt decode @s", []string{"@sub"}, nil},
+	)
+	for _, c := range cases {
+		t.Run(c.line, func(t *testing.T) {
+			t.Parallel()
+			checkCase(t, c, run(script, c.line))
+		})
+	}
+	t.Run("autoload", func(t *testing.T) {
+		t.Parallel()
+		// Installed as jwt.fish on $fish_complete_path, fish loads it.
+		checkCase(t, completionCase{"jwt nkey gen ", []string{"operator"}, nil}, run(scripts, "jwt nkey gen "))
+	})
+	t.Run("hook", func(t *testing.T) {
+		t.Parallel()
+		// A __jwt_type_ function defined before the script replaces its own.
+		hooked := filepath.Join(scripts, "hooked.fish")
+		body, _ := os.ReadFile(script)
+		// The README's example.
+		hook := "function __jwt_type_kids\n    for kid in signing-2026 signing-2025\n        printf '%s%s\\t%s\\n' $argv[2] $kid 'key ID'\n    end\nend\n"
+		if err := os.WriteFile(hooked, append([]byte(hook), body...), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		checkCase(t, completionCase{"jwt verify --kid ", []string{"signing-2026", "signing-2025", "#d key ID"}, nil}, run(hooked, "jwt verify --kid "))
+		checkCase(t, completionCase{"jwt verify --kid=", []string{"--kid=signing-2026"}, nil}, run(hooked, "jwt verify --kid="))
+	})
 }

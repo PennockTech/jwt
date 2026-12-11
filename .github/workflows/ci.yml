@@ -29,14 +29,18 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: Install zsh (shell completion tests)
+      - name: Install zsh and fish (shell completion tests)
         if: runner.os == 'Linux'
-        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends zsh
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends zsh fish
+      - name: Install fish (shell completion tests)
+        if: runner.os == 'macOS'
+        run: brew install --quiet fish
       - name: Shell versions (shell completion tests)
         if: runner.os != 'Windows'
         run: |
           command -v zsh && zsh -fc 'print -r -- "zsh $ZSH_VERSION ($MACHTYPE-$OSTYPE)"'
           command -v bash && bash --version | head -n 1
+          command -v fish && fish --version
       - name: Go vet
         run: go vet ./...
       - name: Go test

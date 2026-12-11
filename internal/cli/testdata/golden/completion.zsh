@@ -324,7 +324,7 @@ _jwt_commands() {
     'time:convert times\: epoch seconds, RFC 3339, durations from now'
     'base64url:base64url (or base64/PEM) encode and decode'
     'b64u:the same as base64url'
-    'completion:completion zsh|bash\: write a shell completion script'
+    'completion:completion zsh|bash|fish\: write a shell completion script'
     'version:show the version (--json for tools, --sbom for an SBOM)'
     'help:help [COMMAND|TOPIC]\: a command'\''s options, or a topic (jwt help topics)'
   )
@@ -432,7 +432,8 @@ sha384:SHA-384
 sha512:SHA-512
 sha1:SHA-1\: weak, for legacy webhooks'
 _jwt_lists[12]='zsh:native zsh completion (_arguments)
-bash:bash 4.2 or later'
+bash:bash 4.2 or later
+fish:fish 3 or later'
 _jwt_lists[13]='cyclonedx:CycloneDX 1.6 JSON
 spdx:SPDX 2.3 JSON'
 

@@ -66,7 +66,8 @@ Release binaries erase secrets from memory after use, on Linux. A plain
 
 ### Shell completion
 
-`jwt completion zsh` and `jwt completion bash` write completion scripts.
+`jwt completion zsh`, `jwt completion bash` and `jwt completion fish` write
+completion scripts.
 Each script is generated containing every command, option and value list,
 so pressing TAB never runs `jwt`: nothing on the command line reaches
 another process, and completion never touches the network.
@@ -108,6 +109,31 @@ shell is zsh):
 ```bash
 jwt completion bash > ~/.local/share/bash-completion/completions/jwt
 ```
+
+fish shows a description beside every option and value. Put the script
+where fish looks for completions, or load it into a running shell:
+
+```fish
+jwt completion fish > ~/.config/fish/completions/jwt.fish
+jwt completion fish | source              # or, for this shell only
+```
+
+As with zsh, each kind of value completes through a function
+`__jwt_type_TAG` (such as `__jwt_type_kids`), defined only if it is not
+defined already: define your own in `config.fish` to replace one. It is
+given the word being completed and a prefix to put before each match, and
+prints one match per line, with an optional tab and description:
+
+```fish
+function __jwt_type_kids
+    for kid in signing-2026 signing-2025
+        printf '%s%s\t%s\n' $argv[2] $kid 'key ID'
+    end
+end
+```
+
+fish keeps no URL database, so in bash and fish URLs complete as
+`https://` (and `http://` after `--insecure-http`).
 
 Token arguments complete as their forms: `-` for stdin, or `@` then a file
 name; after `-f` or `--creds`, plain file names. Commands that take a file
@@ -172,7 +198,7 @@ private keys, seeds) are never accepted there at all. See
 | `time` | Convert times: epoch seconds, RFC 3339, durations from now. |
 | `hmac` | Compute or check an HMAC, as webhooks use; presets for GitHub, Stripe and Slack. |
 | `base64url` (`b64u`) | Encode or decode base64url (with `--std`, `--pad` and `--pem` for the other dialects). |
-| `completion zsh\|bash` | Write a shell completion script; see [Shell completion](#shell-completion). |
+| `completion zsh\|bash\|fish` | Write a shell completion script; see [Shell completion](#shell-completion). |
 | `version [--json \| --sbom FORMAT]` | The version, and whether this build erases secrets from memory; `--json` for tools; `--sbom cyclonedx` or `spdx` for an SBOM. |
 | `help [COMMAND\|TOPIC]` | A command's options (as `COMMAND -h`), or a topic. |
 

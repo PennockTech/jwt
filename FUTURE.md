@@ -81,8 +81,6 @@ fetches: an explicit command, a timeout, and nothing followed automatically.
 
 ## Shell completion
 
-- **fish**: a third generator over the same model (`internal/cli/complete.go`),
-  about 80 lines.
 - **Mutually exclusive options**: the conflict checks (`noneWith`, `needs`)
   run after parsing, so completion cannot see them. Declaring them beside
   the options would let zsh stop offering `--json` after `--jsonc`, and the

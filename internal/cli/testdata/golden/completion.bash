@@ -187,7 +187,7 @@ _jwt_list() {
     9) _jwt_r=(account cluster operator server user) ;;
     10) _jwt_r=(hex base64 base64url) ;;
     11) _jwt_r=(sha256 sha384 sha512 sha1) ;;
-    12) _jwt_r=(zsh bash) ;;
+    12) _jwt_r=(zsh bash fish) ;;
     13) _jwt_r=(cyclonedx spdx) ;;
   esac
 }
