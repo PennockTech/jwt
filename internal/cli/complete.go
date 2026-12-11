@@ -44,6 +44,7 @@ const (
 	actChoices                // a fixed list, from the option or operand
 	actTokens                 // TOKEN, - or @FILE: see the tokens kind
 	actHelp                   // commands and help topics
+	actURL                    // a URL: zsh's _urls, with the schemes jwt fetches
 )
 
 // argKind is one kind of value.  Its tag names it in the scripts: the zsh
@@ -52,7 +53,8 @@ type argKind struct {
 	tag  string
 	what string // the description shown while completing
 	act  kindAct
-	alt  string // for files: what else is accepted, such as a URL
+	alt  string // for files: what else is accepted, such as a public nkey
+	url  bool   // for files: a URL is accepted too
 }
 
 // kinds are all the kinds of value, by tag.
@@ -69,7 +71,7 @@ var kinds = func() map[string]argKind {
 		{tag: "token-files", what: "file holding tokens", act: actFiles},
 		{tag: "nkey-files", what: "file of nkeys or seeds", act: actFiles, alt: "or a public nkey"},
 		{tag: "nkeys", what: "file of public nkeys", act: actFiles, alt: "or a public nkey (never a seed: those only in files)"},
-		{tag: "jwks-sources", what: "JWK Set file", act: actFiles, alt: "or an https URL"},
+		{tag: "jwks-sources", what: "JWK Set file", act: actFiles, url: true},
 		{tag: "env-vars", what: "environment variable", act: actEnv},
 		{tag: "time-zones", what: "time zone: UTC, local, or an IANA zone name", act: actZones},
 		{tag: "tokens", what: "token", act: actTokens},
@@ -81,7 +83,9 @@ var kinds = func() map[string]argKind {
 		{tag: "roles", what: "nkey role", act: actChoices},
 		{tag: "bits", what: "RSA modulus size in bits", act: actChoices},
 		{tag: "shells", what: "shell", act: actChoices},
-		{tag: "urls", what: "https URL", act: actText},
+		{tag: "urls", what: "https URL", act: actURL},
+		{tag: "issuer-urls", what: "OIDC/OAuth issuer URL", act: actURL},
+		{tag: "token-urls", what: "URL to fetch tokens from", act: actURL},
 		{tag: "times", what: "time: RFC 3339, epoch seconds, or a duration from now such as -2h", act: actText},
 		{tag: "timestamps", what: "timestamp: epoch seconds, or now", act: actText},
 		{tag: "durations", what: "duration such as 30s, 5m or 1h", act: actText},

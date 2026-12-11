@@ -97,6 +97,11 @@ _jwt_type_help_topics() {
   fi
 }
 
+(( $+functions[_jwt_type_issuer_urls] )) ||
+_jwt_type_issuer_urls() {
+  _jwt_url issuer-urls
+}
+
 (( $+functions[_jwt_type_issuers] )) ||
 _jwt_type_issuers() {
   _message -e issuers 'issuer (iss)'
@@ -111,9 +116,13 @@ _jwt_type_json_files() {
 
 (( $+functions[_jwt_type_jwks_sources] )) ||
 _jwt_type_jwks_sources() {
+  if [[ $PREFIX == *:* ]]; then
+    _jwt_url jwks-sources
+    return
+  fi
   local curcontext="${curcontext%:*}:jwks-sources" ret=1
   _wanted jwks-sources expl 'JWK Set file' _files && ret=0
-  _message -e jwks-sources 'or an https URL'
+  _jwt_url jwks-sources && ret=0
   return ret
 }
 
@@ -225,13 +234,18 @@ _jwt_type_token_files() {
   return ret
 }
 
+(( $+functions[_jwt_type_token_urls] )) ||
+_jwt_type_token_urls() {
+  _jwt_url token-urls
+}
+
 (( $+functions[_jwt_type_tokens] )) ||
 _jwt_type_tokens() {
   local curcontext="${curcontext%:*}:tokens"
   if (( ${+opt_args[-f]} || ${+opt_args[--files]} || ${+opt_args[--creds]} )); then
     _jwt_type_token_files
   elif (( ${+opt_args[-u]} || ${+opt_args[--urls]} )); then
-    _jwt_type_urls
+    _jwt_type_token_urls
   elif compset -P '@'; then
     _jwt_type_token_files
   else
@@ -248,7 +262,7 @@ _jwt_type_types() {
 
 (( $+functions[_jwt_type_urls] )) ||
 _jwt_type_urls() {
-  _message -e urls 'https URL'
+  _jwt_url urls
 }
 
 # _jwt_choose TAG DESCRIPTION LIST [SEPARATOR]: one value of a list, or
@@ -261,6 +275,27 @@ _jwt_choose() {
   else
     _describe -t "$1" "$2" vals
   fi
+}
+
+# _jwt_url TAG: a URL, through _urls, so that the urls style works as it
+# does elsewhere (a directory of schemes, hosts and paths; a file; or a
+# list of URLs), with bookmarks, and host names when there is no URL
+# database.  The argument field of the context is TAG, so each kind of URL
+# can have its own:
+#   zstyle ':completion:*:*:jwt*:issuer-urls:*' urls ~/.zsh/urls/issuers
+# Of the schemes, only those jwt fetches are offered: https, and http
+# after --insecure-http.
+_jwt_url() {
+  local curcontext="${curcontext%:*}:$1" expl
+  local -a urls schemes=(https://)
+  zstyle -a ":completion:${curcontext}:urls" urls urls
+  if [[ $PREFIX == *:* ]] || (( $#urls > 1 )) || [[ $#urls -eq 1 && ! -d $urls[1] ]]; then
+    _urls
+    return
+  fi
+  (( ${+opt_args[--insecure-http]} )) && schemes+=(http://)
+  (( $#urls )) && [[ -d $urls[1]/bookmark ]] && schemes+=(bookmark:)
+  _wanted prefixes expl 'URL prefix' compadd -S '' -a schemes
 }
 
 # _jwt_stdin_or ACTION...: "-" for stdin, and what ACTION completes.
@@ -453,7 +488,7 @@ _jwt_verify() {
     '(--ignore-unknown-crit)--ignore-unknown-crit[accept "crit" header names this tool does not implement]' \
     '(--insecure-http)--insecure-http[allow http:// URLs]' \
     '(--iss)--iss=[require iss to equal ISS]:issuer (iss): _jwt_type_issuers' \
-    '(--issuer)--issuer=[OIDC/OAuth issuer URL: discover its jwks_uri]:https URL: _jwt_type_urls' \
+    '(--issuer)--issuer=[OIDC/OAuth issuer URL: discover its jwks_uri]:OIDC/OAuth issuer URL: _jwt_type_issuer_urls' \
     '(--issuer-from-token)--issuer-from-token[discover keys from the token'\''s own iss]' \
     '*--issuer-nkey=[NATS: the issuer'\''s full public NKEY, or a file of them]:file of public nkeys: _jwt_type_nkeys' \
     '*--issuer-nkey-seed=[NATS: derive the issuer'\''s public key from the nkey seed in FILE]:file holding a secret: _jwt_type_secret_files' \
@@ -620,7 +655,7 @@ _jwt_jwks_show() {
     '(- *)-h[show usage]' \
     '(- *)--help[show usage]' \
     '(--insecure-http)--insecure-http[allow http:// URLs]' \
-    '(--issuer)--issuer=[discover the key set of this OIDC/OAuth issuer URL]:https URL: _jwt_type_urls' \
+    '(--issuer)--issuer=[discover the key set of this OIDC/OAuth issuer URL]:OIDC/OAuth issuer URL: _jwt_type_issuer_urls' \
     '(--json)--json[plain JSON output]' \
     '(-c --jsonc)-c[JSONC output with // comments]' \
     '(-c --jsonc)--jsonc[JSONC output with // comments]' \

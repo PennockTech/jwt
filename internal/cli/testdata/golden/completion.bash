@@ -45,7 +45,7 @@ _jwt_spec() {
       _jwt_op=(tokens -1 1 0) ;;
     verify)
       _jwt_opts=(-h --help --alg --allow-none --allow-weak-crypto --at --aud --ca --ca-name --creds --dangerous-public-key-secret --diagnose --env --envelope --extract --files --ignore-exp --ignore-unknown-crit --insecure-http --iss --issuer --issuer-from-token --issuer-nkey --issuer-nkey-seed --json --jsonc --jwks --key --kid --leeway --nats --no-cache --no-draft-algs --no-header --payload-only --quiet --raw --require --secret-encoding --secret-env --secret-file --sub --time-field --typ --tz --urls --verbose)
-      _jwt_val=([--alg]='algorithms 1 ,' [--at]=times [--aud]=audiences [--ca]=ca-files [--ca-name]=names [--env]=env-vars [--iss]=issuers [--issuer]=urls [--issuer-nkey]=nkeys [--issuer-nkey-seed]=secret-files [--jwks]=jwks-sources [--key]=key-files [-k]=key-files [--kid]=kids [--leeway]=durations [--require]=claims [--secret-encoding]='encodings 2' [--secret-env]=env-vars [--secret-file]=secret-files [--sub]=subjects [--time-field]=pointers [--typ]=types [--tz]=time-zones)
+      _jwt_val=([--alg]='algorithms 1 ,' [--at]=times [--aud]=audiences [--ca]=ca-files [--ca-name]=names [--env]=env-vars [--iss]=issuers [--issuer]=issuer-urls [--issuer-nkey]=nkeys [--issuer-nkey-seed]=secret-files [--jwks]=jwks-sources [--key]=key-files [-k]=key-files [--kid]=kids [--leeway]=durations [--require]=claims [--secret-encoding]='encodings 2' [--secret-env]=env-vars [--secret-file]=secret-files [--sub]=subjects [--time-field]=pointers [--typ]=types [--tz]=time-zones)
       _jwt_rep=([--alg]=1 [--aud]=1 [--ca]=1 [--ca-name]=1 [--issuer-nkey]=1 [--issuer-nkey-seed]=1 [--jwks]=1 [--key]=1 [-k]=1 [--require]=1 [--time-field]=1)
       _jwt_alias=([-x]=--extract [--extract]=-x [-f]=--files [--files]=-f [-c]=--jsonc [--jsonc]=-c [-k]=--key [--key]=-k [-H]=--no-header [--no-header]=-H [-q]=--quiet [--quiet]=-q [-u]=--urls [--urls]=-u [-v]=--verbose [--verbose]=-v)
       _jwt_op=(tokens -1 1 0) ;;
@@ -93,7 +93,7 @@ _jwt_spec() {
       _jwt_op=(key-files 1 1 0) ;;
     'jwks show')
       _jwt_opts=(-h --help --insecure-http --issuer --json --jsonc --no-cache --show-private --verbose)
-      _jwt_val=([--issuer]=urls)
+      _jwt_val=([--issuer]=issuer-urls)
       _jwt_rep=()
       _jwt_alias=([-c]=--jsonc [--jsonc]=-c [-v]=--verbose [--verbose]=-v)
       _jwt_op=(jwks-sources 1 1 0) ;;
@@ -246,12 +246,27 @@ _jwt_files() {
   _jwt_reply "${out[@]}"
 }
 
+# _jwt_url PREFIX WORD: the scheme of a URL (bash keeps no URL database).
+_jwt_url() {
+  local s
+  for s in https:// ${seen[--insecure-http]:+http://}; do
+    if [[ $s == "$2"* ]]; then
+      compopt -o nospace 2>/dev/null
+      _jwt_reply "$1$s"
+    fi
+  done
+}
+
 # _jwt_value SPEC WORD PREFIX: complete WORD, a value of kind SPEC.
 _jwt_value() {
   local -a spec=($1) _jwt_r
   local word=$2 prefix=$3 z
   case ${spec[0]} in
-    *files|nkeys|jwks-sources) _jwt_files "$prefix" "$word" ;;
+    jwks-sources)
+      [[ $word != *:* ]] && _jwt_files "$prefix" "$word"
+      _jwt_url "$prefix" "$word" ;;
+    *files|nkeys) _jwt_files "$prefix" "$word" ;;
+    *urls) _jwt_url "$prefix" "$word" ;;
     env-vars) _jwt_reply $(compgen -P "$prefix" -e -- "$word") ;;
     time-zones)
       local -a zones=("${prefix}UTC" "${prefix}local")
@@ -287,7 +302,7 @@ _jwt_operand() {
     tokens)
       case $mode in
         files) _jwt_files "" "$word" ;;
-        urls) ;;
+        urls) _jwt_url "" "$word" ;;
         *)
           if [[ $word == @* ]]; then
             _jwt_files @ "${word#@}"
@@ -299,7 +314,8 @@ _jwt_operand() {
     *files|nkeys|jwks-sources)
       _jwt_reply "${out[@]}"
       out=()
-      _jwt_files "" "$word" ;;
+      [[ $word != *:* ]] && _jwt_files "" "$word"
+      [[ $kind == jwks-sources ]] && _jwt_url "" "$word" ;;
     help-topics)
       if (( nops == 0 )); then
         out+=($_jwt_commands $_jwt_topics)

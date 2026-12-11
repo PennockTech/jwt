@@ -90,6 +90,18 @@ zstyle ':completion:*:*:jwt*:key-files:*' file-patterns \
     '*.(pem|jwk|json|der|key)(-.):key-files:key\ file *(-/):directories'
 ```
 
+URLs complete through zsh's own `_urls`, so its `urls` style works: a
+directory laid out as `https/HOST/PATH` (empty files and directories) gives
+hosts and paths, and `bookmark/NAME` files holding a URL give
+`bookmark:NAME`. Without the style, URLs complete as `https://` (and
+`http://` after `--insecure-http`) and then host names. The URL kinds are
+`issuer-urls` (`--issuer`), `jwks-sources` (`--jwks`, `jwks show`) and
+`token-urls` (`-u`), so each can have its own list:
+
+```zsh
+zstyle ':completion:*:*:jwt*:issuer-urls:*' urls ~/.zsh/urls/issuers
+```
+
 bash needs version 4.2 or later (macOS's `/bin/bash` is older; its default
 shell is zsh):
 

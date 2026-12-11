@@ -33,7 +33,14 @@ func zshScript(specs []*cmdSpec) string {
 		var body string
 		switch k.act {
 		case actFiles:
-			body = fmt.Sprintf("local curcontext=\"${curcontext%%:*}:%s\" ret=1\n  _wanted %s expl %s _files && ret=0", tag, tag, zsq(k.what))
+			body = ""
+			if k.url {
+				body = fmt.Sprintf("if [[ $PREFIX == *:* ]]; then\n    _jwt_url %s\n    return\n  fi\n  ", tag)
+			}
+			body += fmt.Sprintf("local curcontext=\"${curcontext%%:*}:%s\" ret=1\n  _wanted %s expl %s _files && ret=0", tag, tag, zsq(k.what))
+			if k.url {
+				body += fmt.Sprintf("\n  _jwt_url %s && ret=0", tag)
+			}
 			if k.alt != "" {
 				body += fmt.Sprintf("\n  _message -e %s %s", tag, zsq(k.alt))
 			}
@@ -44,6 +51,8 @@ func zshScript(specs []*cmdSpec) string {
 			body = fmt.Sprintf("local curcontext=\"${curcontext%%:*}:%s\" ret=1\n  local -a fixed=('UTC:Coordinated Universal Time' 'local:the local time zone')\n  _describe -t %s %s fixed && ret=0\n  _time_zone && ret=0\n  return ret", tag, tag, zsq(k.what))
 		case actChoices:
 			body = fmt.Sprintf("_jwt_choose %s %s \"$@\"", tag, zsq(k.what))
+		case actURL:
+			body = "_jwt_url " + tag
 		case actText:
 			body = fmt.Sprintf("_message -e %s %s", tag, zsq(k.what))
 		case actTokens:
@@ -51,7 +60,7 @@ func zshScript(specs []*cmdSpec) string {
   if (( ${+opt_args[-f]} || ${+opt_args[--files]} || ${+opt_args[--creds]} )); then
     _jwt_type_token_files
   elif (( ${+opt_args[-u]} || ${+opt_args[--urls]} )); then
-    _jwt_type_urls
+    _jwt_type_token_urls
   elif compset -P '@'; then
     _jwt_type_token_files
   else
@@ -82,6 +91,27 @@ _jwt_choose() {
   else
     _describe -t "$1" "$2" vals
   fi
+}
+
+# _jwt_url TAG: a URL, through _urls, so that the urls style works as it
+# does elsewhere (a directory of schemes, hosts and paths; a file; or a
+# list of URLs), with bookmarks, and host names when there is no URL
+# database.  The argument field of the context is TAG, so each kind of URL
+# can have its own:
+#   zstyle ':completion:*:*:jwt*:issuer-urls:*' urls ~/.zsh/urls/issuers
+# Of the schemes, only those jwt fetches are offered: https, and http
+# after --insecure-http.
+_jwt_url() {
+  local curcontext="${curcontext%:*}:$1" expl
+  local -a urls schemes=(https://)
+  zstyle -a ":completion:${curcontext}:urls" urls urls
+  if [[ $PREFIX == *:* ]] || (( $#urls > 1 )) || [[ $#urls -eq 1 && ! -d $urls[1] ]]; then
+    _urls
+    return
+  fi
+  (( ${+opt_args[--insecure-http]} )) && schemes+=(http://)
+  (( $#urls )) && [[ -d $urls[1]/bookmark ]] && schemes+=(bookmark:)
+  _wanted prefixes expl 'URL prefix' compadd -S '' -a schemes
 }
 
 # _jwt_stdin_or ACTION...: "-" for stdin, and what ACTION completes.

@@ -281,6 +281,10 @@ var shellCases = []completionCase{
 	{"jwt help nkey ", []string{"gen"}, nil},
 	{"jwt diff a b -", nil, []string{"@"}},
 	{"jwt decode -- -", []string{"-"}, []string{"--json"}},
+	{"jwt verify --issuer ", []string{"https:"}, []string{"http:", "alpha.jwk"}},
+	{"jwt verify --insecure-http --issuer ", []string{"https:", "http:"}, nil},
+	{"jwt jwks show ", []string{"-", "alpha.jwk", "https:"}, nil},
+	{"jwt decode -u ", []string{"https:"}, nil},
 }
 
 // completionDir makes the files the cases complete.
@@ -297,7 +301,8 @@ func completionDir(t *testing.T) string {
 	return dir
 }
 
-// captureLines runs a capture script and returns its lines.
+// captureLines runs a capture script and returns its lines, without
+// descriptions or trailing slashes (so https:// reads as https:).
 func captureLines(t *testing.T, dir string, cmd ...string) []string {
 	t.Helper()
 	c := exec.Command(cmd[0], cmd[1:]...)
@@ -374,7 +379,7 @@ func TestCompletionZsh(t *testing.T) {
 		completionCase{"jwt decode ", []string{"#x TOKEN (a token on the command line is visible to ps: prefer - or @FILE)"}, nil},
 		completionCase{"jwt verify --kid ", []string{"#x key ID (kid)"}, nil},
 		completionCase{"jwt verify --key ", []string{"#X key file (JWK, JWK Set, PEM or DER)"}, nil},
-		completionCase{"jwt verify --jwks ", []string{"#x or an https URL"}, nil},
+		completionCase{"jwt verify --jwks ", []string{"#X JWK Set file", "#X URL prefix", "https:"}, nil},
 		completionCase{"jwt verify --env HOMEV", []string{"HOMEVAR"}, nil},
 	)
 	for _, c := range cases {
@@ -402,6 +407,43 @@ func TestCompletionZsh(t *testing.T) {
 			captureLines(t, dir, zsh, "-f", capture, styled, "jwt verify --key "))
 		checkCase(t, completionCase{"jwt decode @", []string{"@alpha.jwk", "@tokens.txt"}, nil},
 			captureLines(t, dir, zsh, "-f", capture, styled, "jwt decode @"))
+	})
+	t.Run("urls", func(t *testing.T) {
+		t.Parallel()
+		// zsh's urls style: a directory laid out as scheme/host/path, with
+		// bookmarks; set for one kind of URL only.
+		db := t.TempDir()
+		for _, p := range []string{"https/issuer.example.com/realms/main", "https/keys.example.net/.well-known/jwks.json"} {
+			if err := os.MkdirAll(filepath.Join(db, filepath.Dir(p)), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(db, p), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.Mkdir(filepath.Join(db, "bookmark"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(db, "bookmark", "login"), []byte("https://login.example.org/\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		styled := filepath.Join(scripts, "urls")
+		body, _ := os.ReadFile(script)
+		style := "zstyle ':completion:*:*:jwt*:issuer-urls:*' urls " + db + "\n"
+		if err := os.WriteFile(styled, append([]byte(style), body...), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range []completionCase{
+			{"jwt verify --issuer ", []string{"https:", "bookmark:"}, nil},
+			{"jwt verify --issuer https://", []string{"https://issuer.example.com", "https://keys.example.net"}, nil},
+			{"jwt verify --issuer https://issuer.example.com/", []string{"https://issuer.example.com/realms"}, nil},
+			{"jwt verify --issuer bookmark:", []string{"bookmark:login"}, nil},
+			{"jwt verify --insecure-http --issuer ", []string{"http:", "bookmark:"}, nil},
+			// Other kinds of URL do not use the issuer database.
+			{"jwt verify --jwks ", []string{"https:"}, []string{"bookmark:"}},
+		} {
+			checkCase(t, c, captureLines(t, dir, zsh, "-f", capture, styled, c.line))
+		}
 	})
 	t.Run("hook", func(t *testing.T) {
 		t.Parallel()

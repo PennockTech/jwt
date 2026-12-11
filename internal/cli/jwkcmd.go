@@ -163,6 +163,7 @@ func runJWKSShow(env *Env, args []string) int {
 	)
 	d.registerFormat(fs)
 	fs.StringVar(&issuer, "issuer", "", "discover the key set of this OIDC/OAuth issuer `URL`")
+	fs.complete("issuer", "issuer-urls")
 	fs.BoolVar(&insecure, "insecure-http", false, "allow http:// URLs")
 	fs.BoolVar(&verbose, "verbose", false, "report fetches on stderr")
 	fs.alias('v', "verbose")
