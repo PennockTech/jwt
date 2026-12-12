@@ -639,6 +639,13 @@ repository's code. They pass the archives on as workflow artifacts, checked
 against `SHA256SUMS` at each step. Artifact attestations need the repository
 to be public (or on GitHub Enterprise Cloud).
 
+If the tag push starts no run (a `[ci skip]` in the tagged commit's
+message suppresses it), or the run fails, start it by hand on the tag:
+`gh workflow run release.yaml --ref vX.Y.Z`. A manual run must be on a
+tag, so that the provenance names the tag as its source, and it refuses a
+tag that already has a release. Only tags made after this was added (from
+v0.3.1) have the manual trigger.
+
 Review the draft, then publish it. The repository should have immutable
 releases enabled (Settings → General → Releases): once a release is
 published, its tag and assets cannot be changed or replaced, which is why

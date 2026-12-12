@@ -5,6 +5,16 @@ name: Release
 # decision; with immutable releases enabled for the repository, the
 # release and its assets cannot change after that.
 #
+# If the tag push did not start a run (a "[ci skip]" in the tagged commit's
+# message suppresses it) or the run failed, run it by hand on the tag:
+#
+#   gh workflow run release.yaml --ref vX.Y.Z
+#
+# A manual run must be on a tag, not a branch, so that the provenance names
+# the tag as its source, as for a push; it refuses a tag that already has
+# a release, draft or published.  The tag must hold this version of the
+# workflow: older tags have no manual trigger.
+#
 # Each job holds only the credentials it needs:
 #   build       read-only: runs the tests and the build, which execute the
 #               repository's code and its dependencies.
@@ -17,6 +27,7 @@ name: Release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch: # on a tag: see above
 
 permissions: {}
 
@@ -32,6 +43,7 @@ jobs:
       contents: read
     env:
       TAG: ${{ github.ref_name }}
+      REF_TYPE: ${{ github.ref_type }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,6 +52,10 @@ jobs:
 
       - name: Check the tag
         run: |
+          if [ "$REF_TYPE" != tag ]; then
+            echo "::error::run this workflow on a tag (gh workflow run release.yaml --ref vX.Y.Z), not the $REF_TYPE $TAG"
+            exit 1
+          fi
           if ! printf '%s\n' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
             echo "::error::tag $TAG is not a semantic version (vMAJOR.MINOR.PATCH[-PRERELEASE])"
             exit 1
@@ -168,6 +184,19 @@ jobs:
       - name: Check the archives against their checksums
         working-directory: release
         run: sha256sum --strict -c SHA256SUMS
+
+      # A re-run, or a manual run after a push run, must not make a second
+      # release.  Only this job's token sees drafts.
+      - name: Check that the tag has no release yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          found="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.tag_name == env.TAG) | .html_url')"
+          if [ -n "$found" ]; then
+            echo "::error::$TAG already has a release: $found"
+            exit 1
+          fi
 
       - name: Create the draft release
         env:
