@@ -71,6 +71,9 @@ func TestVerify(t *testing.T) {
 	weak := hs256(t, []byte("tooshort"), `{"alg":"HS256"}`, `{}`)
 	critTok := hs256(t, secret, `{"alg":"HS256","crit":["x-custom"],"x-custom":1}`, `{}`)
 	kidTok := hs256(t, secret, `{"alg":"HS256","kid":"other"}`, `{}`)
+	emptyJWK := write("empty.jwk", `{"kty":"oct","k":""}`)
+	emptyFile := write("empty", "")
+	emptyTok := hs256(t, nil, `{"alg":"HS256"}`, `{}`)
 	kidJWK := write("kid.jwk", `{"kty":"oct","kid":"mine","k":"`+b64.EncodeURL(secret)+`"}`)
 
 	rfc := corpus + "rfc7515/"
@@ -111,6 +114,14 @@ func TestVerify(t *testing.T) {
 		{"require missing", nil, []string{"-q", "--secret-file", secretFile, "--require", "jti", good}, ExitClaims, []string{`required claim "jti" is absent`}, nil},
 		{"unknown crit", nil, []string{"-q", "--secret-file", secretFile, critTok}, ExitPolicy, []string{"x-custom"}, nil},
 		{"unknown crit ignored", nil, []string{"--ignore-unknown-crit", "--secret-file", secretFile, critTok}, ExitOK, []string{`WARNING: UNKNOWN CRIT "x-custom" IGNORED`}, nil},
+		{"empty secret jwk", nil, []string{"-q", "-k", emptyJWK, emptyTok}, ExitKey, []string{"HMAC secret is empty", "--allow-empty-secret"}, nil},
+		{"empty secret jwk, weak allowed", nil, []string{"-q", "--allow-weak-crypto", "-k", emptyJWK, emptyTok}, ExitKey, []string{"--allow-empty-secret"}, nil},
+		{"empty secret jwk allowed", nil, []string{"--allow-empty-secret", "-k", emptyJWK, emptyTok}, ExitOK, []string{"EMPTY HMAC SECRET ACCEPTED"}, nil},
+		{"empty secret file", nil, []string{"-q", "--secret-file", emptyFile, emptyTok}, ExitKey, []string{"HMAC secret is empty"}, nil},
+		{"empty secret file allowed", nil, []string{"--allow-empty-secret", "--secret-file", emptyFile, emptyTok}, ExitOK, []string{"EMPTY HMAC SECRET ACCEPTED"}, nil},
+		{"empty secret does not verify a real one", nil, []string{"-q", "--allow-empty-secret", "-k", emptyJWK, good}, ExitSignature, nil, nil},
+		{"negative leeway", nil, []string{"-q", "--secret-file", secretFile, "--leeway", "-1s", good}, ExitUsage, []string{"--leeway must not be negative"}, nil},
+		{"jti mismatch", nil, []string{"-q", "--secret-file", secretFile, "--jti", "nope", good}, ExitClaims, []string{"jti is absent"}, nil},
 		{"kid mismatch", nil, []string{"-q", "-k", kidJWK, kidTok}, ExitKey, []string{`no key has kid "other"`}, nil},
 		{"kid override", nil, []string{"-q", "-k", kidJWK, "--kid", "mine", kidTok}, ExitOK, nil, nil},
 		{"diagnose kid", nil, []string{"-q", "--diagnose", "-k", kidJWK, kidTok}, ExitKey, []string{`if the token's kid "other" were ignored (--kid "mine")`}, nil},

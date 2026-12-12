@@ -97,6 +97,7 @@ function __jwt_spec
             set -g __jwt_op tokens -1 1 0
         case 'verify'
             __jwt_opt '' '--alg' 'algorithms 1 ,' 1 'accept only this ALG'
+            __jwt_opt '' '--allow-empty-secret' '' 0 'allow an empty HMAC secret from --secret-file or a JWK'
             __jwt_opt '' '--allow-none' '' 0 'accept unsigned tokens'
             __jwt_opt '' '--allow-private-hosts' '' 0 'let --issuer-from-token fetch from loopback, private and link-local hosts'
             __jwt_opt '' '--allow-weak-crypto' '' 0 'accept keys below the minimum strength'
@@ -164,6 +165,7 @@ function __jwt_spec
             set -g __jwt_op files -1 1 0
         case 'sign'
             __jwt_opt '' '--alg' 'algorithms 3' 0 'signing ALG'
+            __jwt_opt '' '--allow-empty-secret' '' 0 'allow an empty HMAC secret from --secret-file or a JWK'
             __jwt_opt '' '--allow-weak-crypto' '' 0 'sign with a key below the minimum strength'
             __jwt_opt '' '--any-payload' '' 0 'sign the input bytes exactly, even if not a JSON object'
             __jwt_opt '' '--compact' '' 0 'minify the JSON payload before signing'
@@ -234,6 +236,7 @@ function __jwt_spec
             __jwt_opt '' '--id' '' 0 'print the ID'
             set -g __jwt_op nkeys 1 1 0
         case 'hmac'
+            __jwt_opt '' '--allow-empty-secret' '' 0 'allow an empty secret from --secret-file'
             __jwt_opt '' '--diagnose' '' 0 'on a mismatch, try likely mistakes and report what would match'
             __jwt_opt '' '--expect' 'signatures' 0 'check against this SIGNATURE rather than print one'
             __jwt_opt '' '--format' 'formats 10' 0 'output FORMAT: hex, base64 or base64url'

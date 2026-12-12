@@ -202,6 +202,7 @@ func runVerify(env *Env, args []string) int {
 	if vr.pol, err = po.policy(); err != nil {
 		return fs.failf(ExitUsage, "%v", err)
 	}
+	vr.pol.AllowEmptySecret = ko.allowEmpty
 	if len(cas) > 0 {
 		vr.roots = x509.NewCertPool()
 		for _, f := range cas {

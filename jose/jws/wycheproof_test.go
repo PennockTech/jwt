@@ -92,7 +92,9 @@ func wpRule(comment string) string {
 		return "key"
 	case comment == "rejectsModifiedKey", comment == "rejectsPublicExponent1":
 		return "key-load"
-	case comment == "key_too_short", comment == "empty_key", comment == "rejects1024bitRsaKey":
+	case comment == "empty_key":
+		return "key" // refused outright, not as weak: likely a failed lookup
+	case comment == "key_too_short", comment == "rejects1024bitRsaKey":
 		return "policy"
 	}
 	return "bad-signature"

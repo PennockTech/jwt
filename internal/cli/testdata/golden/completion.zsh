@@ -477,6 +477,7 @@ _jwt_verify() {
     '(- *)-h[show usage]' \
     '(- *)--help[show usage]' \
     '*--alg=[accept only this ALG]:algorithm: _jwt_type_algorithms 1 '\'','\''' \
+    '(--allow-empty-secret)--allow-empty-secret[allow an empty HMAC secret from --secret-file or a JWK]' \
     '(--allow-none)--allow-none[accept unsigned tokens]' \
     '(--allow-private-hosts)--allow-private-hosts[let --issuer-from-token fetch from loopback, private and link-local hosts]' \
     '(--allow-weak-crypto)--allow-weak-crypto[accept keys below the minimum strength]' \
@@ -575,6 +576,7 @@ _jwt_sign() {
     '(- *)-h[show usage]' \
     '(- *)--help[show usage]' \
     '(--alg)--alg=[signing ALG]:algorithm: _jwt_type_algorithms 3' \
+    '(--allow-empty-secret)--allow-empty-secret[allow an empty HMAC secret from --secret-file or a JWK]' \
     '(--allow-weak-crypto)--allow-weak-crypto[sign with a key below the minimum strength]' \
     '(--any-payload)--any-payload[sign the input bytes exactly, even if not a JSON object]' \
     '(--compact)--compact[minify the JSON payload before signing]' \
@@ -774,6 +776,7 @@ _jwt_hmac() {
   _arguments -s -S \
     '(- *)-h[show usage]' \
     '(- *)--help[show usage]' \
+    '(--allow-empty-secret)--allow-empty-secret[allow an empty secret from --secret-file]' \
     '(--diagnose)--diagnose[on a mismatch, try likely mistakes and report what would match]' \
     '(--expect)--expect=[check against this SIGNATURE rather than print one]:signature\: hex or base64, or the service'\''s header: _jwt_type_signatures' \
     '(--format)--format=[output FORMAT: hex, base64 or base64url]:format: _jwt_type_formats 10' \

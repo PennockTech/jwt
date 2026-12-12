@@ -127,6 +127,7 @@ func runHMAC(env *Env, args []string) int {
 	fs.StringVar(&ko.secretFile, "secret-file", "", "the secret, from `FILE` (exact bytes; see --secret-encoding)")
 	fs.StringVar(&ko.secretEnv, "secret-env", "", "the secret, from environment variable `VAR`")
 	fs.StringVar(&ko.secretEnc, "secret-encoding", "raw", "how the secret is written (`ENCODING`): raw, base64, base64url or hex")
+	fs.BoolVar(&ko.allowEmpty, "allow-empty-secret", false, "allow an empty secret from --secret-file (for test cases: anyone can compute its HMACs)")
 	fs.StringVar(&hashName, "hash", "sha256", "the `HASH`: sha256, sha384, sha512, or sha1 (weak; for legacy webhooks)")
 	fs.StringVar(&format, "format", "hex", "output `FORMAT`: hex, base64 or base64url; with --expect, also print the HMAC computed, before MATCH or MISMATCH")
 	fs.StringVar(&expect, "expect", "", "check against this `SIGNATURE` (hex or base64, or the service's header with --github etc.) rather than print one")

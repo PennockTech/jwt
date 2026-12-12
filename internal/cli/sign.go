@@ -350,7 +350,9 @@ func runSign(env *Env, args []string) int {
 	if err := a.KeyCompatible(key.Key); err != nil {
 		return fs.failf(ExitKey, "%v", err)
 	}
-	if as := alg.Assess(a, key.Key); as.Weak {
+	if hk, ok := key.Key.(alg.HMACKey); ok && len(hk) == 0 {
+		fs.warnf("WEAK: EMPTY HMAC SECRET (--allow-empty-secret): anyone can make this signature")
+	} else if as := alg.Assess(a, key.Key); as.Weak {
 		if !allowWeak {
 			return fs.failf(ExitPolicy, "WEAK: %s (use --allow-weak-crypto to override)", as.Reason)
 		}
@@ -404,7 +406,7 @@ func runSign(env *Env, args []string) int {
 		pub := key.Public()
 		// The header's kid may come from --kid or --header-file, not the key.
 		pub.Alg, pub.KID = a.Name, t.Header.KID
-		_, err = jws.Verify(t, []*jwk.Key{pub}, jws.Policy{AllowWeak: true, IgnoreUnknownCrit: true})
+		_, err = jws.Verify(t, []*jwk.Key{pub}, jws.Policy{AllowWeak: true, AllowEmptySecret: true, IgnoreUnknownCrit: true})
 	}
 	if err != nil {
 		return fs.failf(ExitSignature, "internal error: the new token does not verify: %v", err)

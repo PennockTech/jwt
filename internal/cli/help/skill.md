@@ -30,9 +30,9 @@ description: Decode, verify and sign JSON Web Tokens (JWS/JWT) with the jwt comm
   --private` and `jwks --show-private` emit private material: use `--out
   FILE` (created 0600) instead of stdout where there is one.
 - Do not pass `--allow-weak-crypto`, `--allow-none`, `--ignore-exp`,
-  `--ignore-unknown-crit`, `--insecure-http`, `--dangerous-embed-private`
-  or `--dangerous-public-key-secret` unless the user asked for exactly
-  that.
+  `--ignore-unknown-crit`, `--insecure-http`, `--dangerous-embed-private`,
+  `--dangerous-public-key-secret` or `--allow-empty-secret` unless the user
+  asked for exactly that.
 
 ## Commands
 
@@ -62,8 +62,8 @@ and the token's `iss` must match the metadata's spelling),
 chain). NATS JWTs need none, but then exit 8 unless
 `--issuer-nkey NKEY|FILE` or `--issuer-nkey-seed FILE` pins the issuer.
 
-Expectations: `--aud`, `--iss`, `--sub`, `--typ`, `--require CLAIM`,
-`--leeway DUR`. `--at TIME` checks times as at another moment.
+Expectations: `--aud`, `--iss`, `--sub`, `--jti`, `--typ`, `--require CLAIM`,
+`--leeway DUR` (for exp, nbf and an `iat` in the future). `--at TIME` checks times as at another moment.
 
 To find tokens in a log, HTTP capture or cookie jar, use `jwt extract` or
 `--extract`, rather than copying them out by hand: it never prints values
