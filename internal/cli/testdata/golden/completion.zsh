@@ -516,6 +516,7 @@ _jwt_verify() {
     '(--no-draft-algs)--no-draft-algs[refuse algorithms only defined in Internet-Drafts]' \
     '(-H --no-header)-H[do not show the JOSE header]' \
     '(-H --no-header)--no-header[do not show the JOSE header]' \
+    '(--payload)--payload=[the detached payload, exact bytes from FILE, for tokens whose payload segment is empty]:file: _jwt_type_files' \
     '(--payload-only)--payload-only[show only the payload]' \
     '(-q --quiet)-q[no token output]' \
     '(-q --quiet)--quiet[no token output]' \

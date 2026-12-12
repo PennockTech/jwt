@@ -16,19 +16,6 @@ JWTs, but they are the same HMAC secrets, the same mistakes (a newline in
 the secret, re-serialized JSON) and the same constant-time comparison, and
 people debugging one are often debugging the other.
 
-## Planned for v0.3.0
-
-Small gaps found by comparing `jwt` with go-jose:
-
-- **Detached payloads** (RFC 7515 Appendix F): verify a JWS whose payload
-  segment is empty against a payload given separately, from a file or
-  stdin. Today such a token fails as a bad signature (the JOSE Cookbook's
-  example 4.5 is a test that expects that failure).
-- **JWK certificate self-checks** (RFC 7517 §4.7–4.9): when a key file or
-  key set holds `x5c`, the leaf certificate's key must be the JWK's key, and
-  `x5t` and `x5t#S256` must match the leaf. Token headers get these checks
-  already; keys do not.
-
 ## ACME (planned)
 
 Everything that the ACME specifications and drafts use is planned, for

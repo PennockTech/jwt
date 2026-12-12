@@ -63,7 +63,8 @@ chain). NATS JWTs need none, but then exit 8 unless
 `--issuer-nkey NKEY|FILE` or `--issuer-nkey-seed FILE` pins the issuer.
 
 Expectations: `--aud`, `--iss`, `--sub`, `--jti`, `--typ`, `--require CLAIM`,
-`--leeway DUR` (for exp, nbf and an `iat` in the future). `--at TIME` checks times as at another moment.
+`--leeway DUR` (for exp, nbf and an `iat` in the future). `--payload FILE`
+gives a detached payload (a token with an empty payload segment). `--at TIME` checks times as at another moment.
 
 To find tokens in a log, HTTP capture or cookie jar, use `jwt extract` or
 `--extract`, rather than copying them out by hand: it never prints values

@@ -233,9 +233,8 @@ func detached(key []byte) {
 	flatTok := write("cases/detached/cookbook-4.5.flattened.json", append(c.Output.JSONFlat, '\n'))
 	genTok := write("cases/detached/cookbook-4.5.general.json", append(c.Output.JSON, '\n'))
 	good := write("cases/detached/payload.txt", []byte(pay)) // exactly, no newline
-	pending := today("signature", "detached payloads are not supported: the empty payload is verified")
 	add(tcase{"detached-compact", "detached", "Cookbook 4.5 compact form with its detached payload",
-		map[string]string{"token": tok, "key": cbKey, "payload": good}, outcome{"ok", ""}, pending, ""})
+		map[string]string{"token": tok, "key": cbKey, "payload": good}, outcome{"ok", ""}, nil, ""})
 	add(tcase{"detached-flattened", "detached", "Cookbook 4.5 flattened JSON, which has no payload member",
 		map[string]string{"token": flatTok, "key": cbKey, "payload": good}, outcome{"ok", ""},
 		today("parse", "JSON serializations are not read"), ""})
@@ -245,14 +244,13 @@ func detached(key []byte) {
 		"only the flattened form (which ACME uses) is planned; general JSON refused as unsupported"})
 	wrong := write("cases/detached/payload-altered.txt", []byte(strings.Replace(pay, "Frodo", "Frodi", 1)))
 	add(tcase{"detached-wrong-payload", "detached", "payload with one letter changed",
-		map[string]string{"token": tok, "key": cbKey, "payload": wrong}, outcome{"signature", ""}, pending, ""})
+		map[string]string{"token": tok, "key": cbKey, "payload": wrong}, outcome{"signature", ""}, nil, ""})
 	nl := write("cases/detached/payload-newline.txt", []byte(pay+"\n"))
 	add(tcase{"detached-payload-newline", "detached", "payload file with a trailing newline (--diagnose should say so)",
-		map[string]string{"token": tok, "key": cbKey, "payload": nl}, outcome{"signature", "trailing newline"}, pending, ""})
+		map[string]string{"token": tok, "key": cbKey, "payload": nl, "diagnose": "true"}, outcome{"signature", "trailing newline"}, nil, ""})
 	enc := write("cases/detached/payload-base64url.txt", []byte(b64u([]byte(pay))))
 	add(tcase{"detached-payload-encoded", "detached", "payload given base64url-encoded instead of raw",
-		map[string]string{"token": tok, "key": cbKey, "payload": enc}, outcome{"signature", "base64url"}, pending,
-		"--diagnose could notice that the payload is the encoded form"})
+		map[string]string{"token": tok, "key": cbKey, "payload": enc, "diagnose": "true"}, outcome{"signature", "base64url-decoded"}, nil, ""})
 	add(tcase{"detached-no-payload", "detached", "empty payload segment and no payload given: must still fail",
 		map[string]string{"token": tok, "key": cbKey}, outcome{"signature", ""}, nil, ""})
 	var c44 struct{ Output struct{ Compact string } }
@@ -261,16 +259,14 @@ func detached(key []byte) {
 	}
 	attached := writeText("cases/detached/cookbook-4.4-attached.jws", c44.Output.Compact)
 	add(tcase{"detached-payload-for-attached", "detached", "a payload given for a token that has its own payload",
-		map[string]string{"token": attached, "key": cbKey, "payload": good}, outcome{"usage", "already has a payload"},
-		today("ok", "the payload option does not exist; the attached payload verifies"),
+		map[string]string{"token": attached, "key": cbKey, "payload": good}, outcome{"usage", "already has a payload"}, nil,
 		"refuse rather than silently use either payload"})
 	// RFC 7797 unencoded detached payload, signed correctly: still refused.
 	hdr := js(map[string]any{"alg": "HS256", "b64": false, "crit": []string{"b64"}})
 	in := b64u(hdr) + "." + pay
 	b64f := writeText("cases/detached/b64-false.jws", b64u(hdr)+".."+b64u(hs256(key)([]byte(in))))
 	add(tcase{"detached-b64-false", "detached", `RFC 7797 "b64": false detached payload, correctly signed`,
-		map[string]string{"token": b64f, "key": cbKey, "payload": good}, outcome{"unsupported", "b64"},
-		today("unsupported", "refused for b64 before the payload matters"),
+		map[string]string{"token": b64f, "key": cbKey, "payload": good}, outcome{"unsupported", "b64"}, nil,
 		"FUTURE.md: no current plans for b64=false"})
 }
 
@@ -289,36 +285,35 @@ func x5c(acct, other *rsa.PrivateKey) {
 		}
 		return writeJSON("cases/x5c/"+name+".jwk", k)
 	}
-	silent := today("ok", "a JWK's x5c, x5t and x5t#S256 are not checked: silently accepted")
 	key := func(name, what string, extra map[string]any, exp outcome, td *outcome, dec string) {
 		add(tcase{"x5c-" + name, "x5c", what, map[string]string{"token": tok, "key": jwkWith(name, extra)}, exp, td, dec})
 	}
 	key("consistent", "x5c leaf holds the JWK's key", map[string]any{"x5c": []string{std(leaf)}}, outcome{"ok", ""}, nil, "")
 	key("other-key", "x5c leaf holds a different key from the JWK's",
-		map[string]any{"x5c": []string{std(otherCert)}}, outcome{"key", "x5c"}, silent, "")
+		map[string]any{"x5c": []string{std(otherCert)}}, outcome{"key", "x5c"}, nil, "")
 	key("x5t-ok", "x5c with matching x5t and x5t#S256",
 		map[string]any{"x5c": []string{std(leaf)}, "x5t": t1(leaf), "x5t#S256": t256(leaf)}, outcome{"ok", ""}, nil, "")
 	key("x5t-wrong", "x5t is the thumbprint of another certificate",
-		map[string]any{"x5c": []string{std(leaf)}, "x5t": t1(otherCert)}, outcome{"key", "x5t"}, silent, "")
+		map[string]any{"x5c": []string{std(leaf)}, "x5t": t1(otherCert)}, outcome{"key", "x5t"}, nil, "")
 	key("x5t-s256-wrong", "x5t#S256 is the thumbprint of another certificate",
-		map[string]any{"x5c": []string{std(leaf)}, "x5t#S256": t256(otherCert)}, outcome{"key", "x5t#S256"}, silent, "")
+		map[string]any{"x5c": []string{std(leaf)}, "x5t#S256": t256(otherCert)}, outcome{"key", "x5t#S256"}, nil, "")
 	key("x5t-s256-is-sha1", "x5t#S256 holds the SHA-1 thumbprint",
-		map[string]any{"x5c": []string{std(leaf)}, "x5t#S256": t1(leaf)}, outcome{"key", "x5t#S256"}, silent, "")
+		map[string]any{"x5c": []string{std(leaf)}, "x5t#S256": t1(leaf)}, outcome{"key", "x5t#S256"}, nil, "")
 	key("x5t-second-cert", "x5t names the second certificate in x5c, not the leaf",
-		map[string]any{"x5c": []string{std(leaf), std(otherCert)}, "x5t#S256": t256(otherCert)}, outcome{"key", "x5t#S256"}, silent, "")
+		map[string]any{"x5c": []string{std(leaf), std(otherCert)}, "x5t#S256": t256(otherCert)}, outcome{"key", "x5t#S256"}, nil, "")
 	key("leaf-not-first", "x5c lists the matching certificate second: the leaf must be first",
-		map[string]any{"x5c": []string{std(otherCert), std(leaf)}}, outcome{"key", "x5c"}, silent, "")
+		map[string]any{"x5c": []string{std(otherCert), std(leaf)}}, outcome{"key", "x5c"}, nil, "")
 	key("base64url", "x5c entry in base64url, not the standard base64 RFC 7517 requires",
-		map[string]any{"x5c": []string{b64u(leaf)}}, outcome{"key", "base64"}, silent, "")
-	key("empty", "x5c is an empty array", map[string]any{"x5c": []string{}}, outcome{"key", "x5c"}, silent, "")
+		map[string]any{"x5c": []string{b64u(leaf)}}, outcome{"key", "base64"}, nil, "")
+	key("empty", "x5c is an empty array", map[string]any{"x5c": []string{}}, outcome{"key", "x5c"}, nil, "")
 	key("not-der", "x5c entry is base64 of something that is not a certificate",
-		map[string]any{"x5c": []string{std([]byte("not a certificate"))}}, outcome{"key", "x5c"}, silent, "")
+		map[string]any{"x5c": []string{std([]byte("not a certificate"))}}, outcome{"key", "x5c"}, nil, "")
 	key("x5t-only", "x5t#S256 without x5c: nothing to check it against",
-		map[string]any{"x5t#S256": t256(otherCert)}, outcome{"ok", "x5t#S256 not checked"}, today("ok", "with no note"),
-		"accept, but say that the thumbprint was not checked")
+		map[string]any{"x5t#S256": t256(otherCert)}, outcome{"ok", ""}, nil,
+		"accept; --verbose notes that the thumbprint was not checked")
 	key("expired-leaf", "x5c leaf matches but expired before the test clock",
-		map[string]any{"x5c": []string{std(expired)}}, outcome{"ok", "expired"}, nil,
-		"key load checks the key match only; validity dates are noted, not enforced")
+		map[string]any{"x5c": []string{std(expired)}}, outcome{"ok", ""}, nil,
+		"key load checks the key match only; --verbose notes the expiry (Phil, 2026-12-12)")
 	// A key set: one key with a bad x5c beside a good one.
 	good := rsaJWK(&acct.PublicKey)
 	good["kid"] = "good"
@@ -331,9 +326,10 @@ func x5c(acct, other *rsa.PrivateKey) {
 		return writeText("cases/x5c/token-kid-"+kid+".jws", compact(js(map[string]any{"alg": "RS256", "kid": kid}), js(map[string]any{"sub": "x5c-test"}), rs256(acct)))
 	}
 	add(tcase{"x5c-set-good-kid", "x5c", "key set: the token's kid names the good key; the bad one is skipped with a note",
-		map[string]string{"token": kidTok("good"), "key": set}, outcome{"ok", "keys[0]"}, today("ok", "with no note"), ""})
+		map[string]string{"token": kidTok("good"), "key": set}, outcome{"ok", ""}, nil,
+		"the skipped key is noted on failure or with --verbose, as other skipped keys are"})
 	add(tcase{"x5c-set-bad-kid", "x5c", "key set: the token's kid names the key whose x5c does not match",
-		map[string]string{"token": kidTok("bad"), "key": set}, outcome{"key", "x5c"}, silent, ""})
+		map[string]string{"token": kidTok("bad"), "key": set}, outcome{"key", "x5c"}, nil, ""})
 }
 
 func claims(key []byte) {

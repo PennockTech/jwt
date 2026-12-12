@@ -263,6 +263,17 @@ The rules:
   `NO CLAIMS CHECKED` warning, unless claims were expected.
 - **`jku` and `x5u` are never followed**, and `x5c` is trusted only with
   `--ca`.
+- **Detached payloads** (RFC 7515 Appendix F): `--payload FILE` gives the
+  exact bytes of the payload of a token whose payload segment is empty.
+  A token with its own payload is refused (exit 64) rather than either
+  payload being used silently; without `--payload`, an empty segment is
+  an empty payload. `--diagnose` notices a trailing newline or a payload
+  given base64url-encoded.
+- **A key's own `x5c` must agree with it.** In a key file or key set, the
+  first certificate of a JWK's `x5c` must hold the JWK's key, and `x5t` and
+  `x5t#S256` must be its thumbprints; a key that contradicts itself is
+  refused (skipped, with a note, in a key set). An expired certificate is
+  only noted (`--verbose`): the key match is what counts.
 
 **`--diagnose`.** After a failure, this retries likely mistakes and reports
 any that would have verified: an HMAC secret with its trailing newline
@@ -577,7 +588,7 @@ The GitHub Actions in this repository are pinned by commit hash:
 `pinact run -u --min-age 7` updates them, and `zizmor` audits the workflows
 (CI runs it too).
 
-[FUTURE.md](FUTURE.md) lists what is planned (v0.3.0, ACME), ideas left for later
+[FUTURE.md](FUTURE.md) lists what is planned (ACME), ideas left for later
 (bound tokens, gateway profiles, JWE decryption, SD-JWT, HAR files), what
 has no current plans, and the rule for what is in scope.
 

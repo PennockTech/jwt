@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -111,7 +112,8 @@ func TestCookbookJWS(t *testing.T) {
 			raw, _ := os.ReadFile(f)
 			var c struct {
 				Input struct {
-					Key json.RawMessage `json:"key"`
+					Key     json.RawMessage `json:"key"`
+					Payload string          `json:"payload"`
 				} `json:"input"`
 				Output struct {
 					Compact string `json:"compact"`
@@ -134,10 +136,19 @@ func TestCookbookJWS(t *testing.T) {
 				if jws.KindOf(err) != jws.KindSignature {
 					t.Fatalf("detached-content vector: want signature failure, got %v", err)
 				}
+				if err := tok.WithPayload([]byte(c.Input.Payload)); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := jws.Verify(tok, []*jwk.Key{key.Public()}, jws.Policy{}); err != nil {
+					t.Fatalf("with its detached payload: %v", err)
+				}
 				return
 			}
 			if err != nil {
 				t.Fatal(err)
+			}
+			if err := tok.WithPayload([]byte("x")); !errors.Is(err, jws.ErrAttachedPayload) {
+				t.Fatalf("detached payload for an attached one: got %v", err)
 			}
 		})
 	}
@@ -203,9 +214,10 @@ func TestRFCKeys(t *testing.T) {
 			if v.Thumbprint != "" && keys[0].Thumbprint != v.Thumbprint {
 				t.Errorf("thumbprint %s, want %s", keys[0].Thumbprint, v.Thumbprint)
 			}
-			// x5c "consistent": the key loads.  The x5c self-check
-			// (FUTURE.md, v0.3.0) will make it also hold for this key
-			// and fail for the mismatched ones in cases/x5c.
+			// The x5c self-check passed: the leaf holds this key.
+			if v.X5C == "consistent" && keys[0].Leaf == nil {
+				t.Error("x5c leaf not checked")
+			}
 		})
 	}
 }

@@ -146,6 +146,7 @@ func (k *keyring) setup(ko *keyOpts, ro *remoteOpts) (issuer string, status []st
 			}
 			for _, key := range set.Keys {
 				key.Source = j
+				k.notes = append(k.notes, keyNotes(k.env, key)...)
 			}
 			k.static = append(k.static, k.setKeys(j, set.Keys)...)
 			continue
