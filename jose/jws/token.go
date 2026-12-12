@@ -64,7 +64,9 @@ type Token struct {
 	SigningInput []byte
 	Header       Header
 	// JWE is true for 5-segment tokens: only the protected header is decoded.
-	JWE      bool
+	JWE bool
+	// Detached is true when the payload was given separately (WithPayload).
+	Detached bool
 	Problems []Problem
 }
 
@@ -163,4 +165,25 @@ func (t *Token) parseHeader() {
 func (t *Token) PayloadIsJSONObject() bool {
 	v := jsontext.Value(t.PayloadBytes)
 	return v.IsValid(jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true)) && v.Kind() == '{'
+}
+
+// ErrAttachedPayload is returned by WithPayload for a token that carries
+// its own payload: using either one silently would hide a mistake.
+var ErrAttachedPayload = errors.New("the token already has a payload; a detached payload is only for a token whose payload segment is empty")
+
+// WithPayload supplies the detached payload (RFC 7515 Appendix F) of a
+// compact JWS whose payload segment is empty: the signing input becomes
+// the header and the base64url encoding of payload.  An empty payload
+// segment stays a real empty payload unless WithPayload is called.
+func (t *Token) WithPayload(payload []byte) error {
+	if t.JWE {
+		return errors.New("a JWE has no detached payload")
+	}
+	if t.Segments[1] != "" {
+		return ErrAttachedPayload
+	}
+	t.PayloadBytes = payload
+	t.Detached = true
+	t.SigningInput = []byte(t.Segments[0] + "." + b64.EncodeURL(payload))
+	return nil
 }

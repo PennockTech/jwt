@@ -13,6 +13,7 @@ import (
 
 	"github.com/nats-io/nkeys"
 
+	"go.pennock.tech/jwt/internal/b64"
 	"go.pennock.tech/jwt/internal/describe"
 	"go.pennock.tech/jwt/jose/alg"
 	"go.pennock.tech/jwt/jose/claims"
@@ -136,6 +137,9 @@ func runVerify(env *Env, args []string) int {
 		ro    remoteOpts
 		quiet bool
 
+		payloadFile string
+		payload     []byte
+
 		natsIssuerKeys, natsIssuerSeeds stringList
 		cas, caNames                    stringList
 	)
@@ -149,6 +153,8 @@ func runVerify(env *Env, args []string) int {
 	fs.Var(&natsIssuerSeeds, "issuer-nkey-seed", "NATS: derive the issuer's public key from the nkey seed in `FILE` (repeatable); the seed is never shown")
 	fs.Var(&cas, "ca", "trust anchors: PEM certificates in `FILE` (repeatable); the token's x5c chain must lead to one, and its leaf certificate's key verifies")
 	fs.Var(&caNames, "ca-name", "with --ca: the leaf certificate must be for `NAME`, a DNS name, IP address, URI (such as a SPIFFE ID) or email address (repeatable: any one)")
+	fs.StringVar(&payloadFile, "payload", "", "the detached payload (RFC 7515 Appendix F), exact bytes from `FILE`, for tokens whose payload segment is empty")
+	fs.complete("payload", "files")
 	fs.BoolVar(&quiet, "quiet", false, "no token output; only the exit status and errors on stderr")
 	fs.alias('q', "quiet")
 	fs.complete("issuer-nkey-seed", "secret-files")
@@ -228,7 +234,22 @@ func runVerify(env *Env, args []string) int {
 		co.iss = issuer
 	}
 
+	if payloadFile != "" {
+		if payload, err = readNamed(env, payloadFile); err != nil {
+			return fs.failf(ExitUsage, "--payload %v", err)
+		}
+	}
+
 	return eachToken(fs, env, &in, pos, func(t *jws.Token, label string, notes []string, sep bool) (int, bool) {
+		if payloadFile != "" {
+			if err := t.WithPayload(payload); err != nil {
+				if label != "" {
+					err = fmt.Errorf("%s: %w", label, err)
+				}
+				fs.warnf("%v (--payload)", err)
+				return ExitUsage, false
+			}
+		}
 		v := &view{label: label, clock: describe.Clock{Now: d.now(env), Loc: d.loc, Leeway: co.leeway}}
 		v.header.Verifying, v.header.IgnoreUnknownCrit = true, po.ignoreUnknownCrit
 		v.status = append(v.status, setupStatus...)
@@ -467,8 +488,8 @@ func (vr *verifier) verifyOne(t *jws.Token, keys []*jwk.Key, v *view, extra []cl
 func diagnose(t *jws.Token, keys []*jwk.Key, pol jws.Policy, kind jws.ErrKind) []string {
 	var out []string
 	pol.AllowWeak = true
-	try := func(ks []*jwk.Key, p jws.Policy) (*jws.Result, string) {
-		r, err := jws.Verify(t, ks, p)
+	tryOn := func(tk *jws.Token, ks []*jwk.Key, p jws.Policy) (*jws.Result, string) {
+		r, err := jws.Verify(tk, ks, p)
 		if err != nil {
 			return nil, ""
 		}
@@ -477,6 +498,7 @@ func diagnose(t *jws.Token, keys []*jwk.Key, pol jws.Policy, kind jws.ErrKind) [
 		}
 		return r, ""
 	}
+	try := func(ks []*jwk.Key, p jws.Policy) (*jws.Result, string) { return tryOn(t, ks, p) }
 	say := func(format string, args ...any) {
 		out = append(out, "DIAGNOSIS: "+fmt.Sprintf(format, args...)+"; NOT accepted")
 	}
@@ -512,6 +534,22 @@ func diagnose(t *jws.Token, keys []*jwk.Key, pol jws.Policy, kind jws.ErrKind) [
 					break
 				}
 			}
+		}
+	}
+	if t.Detached && kind == jws.KindSignature {
+		retryPayload := func(p []byte, what string) {
+			c := *t
+			if c.WithPayload(p) == nil {
+				if r, weak := tryOn(&c, keys, pol); r != nil {
+					say("would verify %s%s", what, weak)
+				}
+			}
+		}
+		if trimmed, ok := trimNewline(t.PayloadBytes); ok {
+			retryPayload(trimmed, "if the trailing newline were removed from the --payload file")
+		}
+		if dec, err := b64.DecodeStrict(string(bytes.TrimSpace(t.PayloadBytes))); err == nil && len(dec) > 0 {
+			retryPayload(dec, "with the --payload file base64url-decoded: give the payload itself, not its encoding")
 		}
 	}
 	if kind == jws.KindKey && t.Header.KID != "" && pol.KID == "" {

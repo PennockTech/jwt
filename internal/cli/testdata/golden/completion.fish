@@ -131,6 +131,7 @@ function __jwt_spec
             __jwt_opt '' '--no-cache' '' 0 'do not read or write the HTTP cache'
             __jwt_opt '' '--no-draft-algs' '' 0 'refuse algorithms only defined in Internet-Drafts'
             __jwt_opt '-H' '--no-header' '' 0 'do not show the JOSE header'
+            __jwt_opt '' '--payload' 'files' 0 'the detached payload, exact bytes from FILE, for tokens whose payload segment is empty'
             __jwt_opt '' '--payload-only' '' 0 'show only the payload'
             __jwt_opt '-q' '--quiet' '' 0 'no token output'
             __jwt_opt '' '--raw' '' 0 'print the decoded header and payload bytes exactly, unformatted'

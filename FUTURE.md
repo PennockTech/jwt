@@ -16,15 +16,6 @@ JWTs, but they are the same HMAC secrets, the same mistakes (a newline in
 the secret, re-serialized JSON) and the same constant-time comparison, and
 people debugging one are often debugging the other.
 
-## Planned for v0.3.0
-
-Small gaps found by comparing `jwt` with go-jose:
-
-- **Detached payloads** (RFC 7515 Appendix F): verify a JWS whose payload
-  segment is empty against a payload given separately, from a file or
-  stdin. Today such a token fails as a bad signature (the JOSE Cookbook's
-  example 4.5 is a test that expects that failure).
-
 ## ACME (planned)
 
 Everything that the ACME specifications and drafts use is planned, for

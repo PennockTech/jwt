@@ -233,9 +233,8 @@ func detached(key []byte) {
 	flatTok := write("cases/detached/cookbook-4.5.flattened.json", append(c.Output.JSONFlat, '\n'))
 	genTok := write("cases/detached/cookbook-4.5.general.json", append(c.Output.JSON, '\n'))
 	good := write("cases/detached/payload.txt", []byte(pay)) // exactly, no newline
-	pending := today("signature", "detached payloads are not supported: the empty payload is verified")
 	add(tcase{"detached-compact", "detached", "Cookbook 4.5 compact form with its detached payload",
-		map[string]string{"token": tok, "key": cbKey, "payload": good}, outcome{"ok", ""}, pending, ""})
+		map[string]string{"token": tok, "key": cbKey, "payload": good}, outcome{"ok", ""}, nil, ""})
 	add(tcase{"detached-flattened", "detached", "Cookbook 4.5 flattened JSON, which has no payload member",
 		map[string]string{"token": flatTok, "key": cbKey, "payload": good}, outcome{"ok", ""},
 		today("parse", "JSON serializations are not read"), ""})
@@ -245,14 +244,13 @@ func detached(key []byte) {
 		"only the flattened form (which ACME uses) is planned; general JSON refused as unsupported"})
 	wrong := write("cases/detached/payload-altered.txt", []byte(strings.Replace(pay, "Frodo", "Frodi", 1)))
 	add(tcase{"detached-wrong-payload", "detached", "payload with one letter changed",
-		map[string]string{"token": tok, "key": cbKey, "payload": wrong}, outcome{"signature", ""}, pending, ""})
+		map[string]string{"token": tok, "key": cbKey, "payload": wrong}, outcome{"signature", ""}, nil, ""})
 	nl := write("cases/detached/payload-newline.txt", []byte(pay+"\n"))
 	add(tcase{"detached-payload-newline", "detached", "payload file with a trailing newline (--diagnose should say so)",
-		map[string]string{"token": tok, "key": cbKey, "payload": nl}, outcome{"signature", "trailing newline"}, pending, ""})
+		map[string]string{"token": tok, "key": cbKey, "payload": nl, "diagnose": "true"}, outcome{"signature", "trailing newline"}, nil, ""})
 	enc := write("cases/detached/payload-base64url.txt", []byte(b64u([]byte(pay))))
 	add(tcase{"detached-payload-encoded", "detached", "payload given base64url-encoded instead of raw",
-		map[string]string{"token": tok, "key": cbKey, "payload": enc}, outcome{"signature", "base64url"}, pending,
-		"--diagnose could notice that the payload is the encoded form"})
+		map[string]string{"token": tok, "key": cbKey, "payload": enc, "diagnose": "true"}, outcome{"signature", "base64url-decoded"}, nil, ""})
 	add(tcase{"detached-no-payload", "detached", "empty payload segment and no payload given: must still fail",
 		map[string]string{"token": tok, "key": cbKey}, outcome{"signature", ""}, nil, ""})
 	var c44 struct{ Output struct{ Compact string } }
@@ -261,16 +259,14 @@ func detached(key []byte) {
 	}
 	attached := writeText("cases/detached/cookbook-4.4-attached.jws", c44.Output.Compact)
 	add(tcase{"detached-payload-for-attached", "detached", "a payload given for a token that has its own payload",
-		map[string]string{"token": attached, "key": cbKey, "payload": good}, outcome{"usage", "already has a payload"},
-		today("ok", "the payload option does not exist; the attached payload verifies"),
+		map[string]string{"token": attached, "key": cbKey, "payload": good}, outcome{"usage", "already has a payload"}, nil,
 		"refuse rather than silently use either payload"})
 	// RFC 7797 unencoded detached payload, signed correctly: still refused.
 	hdr := js(map[string]any{"alg": "HS256", "b64": false, "crit": []string{"b64"}})
 	in := b64u(hdr) + "." + pay
 	b64f := writeText("cases/detached/b64-false.jws", b64u(hdr)+".."+b64u(hs256(key)([]byte(in))))
 	add(tcase{"detached-b64-false", "detached", `RFC 7797 "b64": false detached payload, correctly signed`,
-		map[string]string{"token": b64f, "key": cbKey, "payload": good}, outcome{"unsupported", "b64"},
-		today("unsupported", "refused for b64 before the payload matters"),
+		map[string]string{"token": b64f, "key": cbKey, "payload": good}, outcome{"unsupported", "b64"}, nil,
 		"FUTURE.md: no current plans for b64=false"})
 }
 
