@@ -192,7 +192,7 @@ def acme(corpus, counts):
 
 def cases(corpus, counts):
     """Each case's signatures must all verify, unless it expects a signature
-    failure: then exactly one must not."""
+    failure that is not a binding failure: then exactly one must not."""
     m = json.load(open(os.path.join(corpus, 'cases/manifest.json')))
     for c in m['cases']:
         inp = c['input']
@@ -232,7 +232,7 @@ def cases(corpus, counts):
             new = ih.get('jwk') or json.load(open(os.path.join(corpus, 'cases/keys/other-rs256.pub.jwk')))
             checks.append(jws_valid(outer, new))
         bad = checks.count(False)
-        good = bad == 1 if c['expect']['outcome'] == 'signature' else bad == 0
+        good = bad == 1 if c['expect']['outcome'] == 'signature' and not c.get('binding') else bad == 0
         r_ = 'ok' if good else 'FAIL'
         counts[r_] = counts.get(r_, 0) + 1
         print(f"{r_:4} case {c['name']} ({len(checks) - bad} of {len(checks)} signatures verify)")

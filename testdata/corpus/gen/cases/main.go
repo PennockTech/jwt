@@ -42,8 +42,8 @@ var now = time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)
 type outcome struct {
 	// Outcome names a jwt exit status: ok (0), parse (2), signature (3),
 	// claims (4), key (5), unsupported (6), policy (7), untrusted (8),
-	// usage (64); or binding, for an ACME inner JWS that does not bind
-	// the outer one, whose exit status is still to be chosen.
+	// usage (64).  An ACME inner JWS that does not bind the outer one is
+	// a signature failure (3).
 	Outcome string `json:"outcome"`
 	// Reason says why, for a test to match against the message.
 	Reason string `json:"reason,omitempty"`
@@ -62,9 +62,17 @@ type tcase struct {
 	Decision string `json:"decision,omitempty"`
 }
 
+// written is a case as written to the manifest.
+type written struct {
+	tcase
+	// Binding marks a signature outcome in which every signature verifies
+	// but an ACME inner JWS does not bind the outer one.
+	Binding bool `json:"binding,omitempty"`
+}
+
 var (
 	out   string
-	cases []tcase
+	cases []written
 )
 
 func add(c tcase) {
@@ -73,10 +81,19 @@ func add(c tcase) {
 			log.Fatalf("duplicate case %s", c.Name)
 		}
 	}
-	cases = append(cases, c)
+	w := written{tcase: c}
+	if c.Expect.Outcome == "binding" {
+		w.Expect.Outcome, w.Binding = "signature", true
+	}
+	cases = append(cases, w)
 }
 
 func today(o, why string) *outcome { return &outcome{o, why} }
+
+// binding is the outcome of an ACME failure in which every signature
+// verifies but the inner JWS does not bind the outer one: exit 3, decided
+// 2026-12-12.  add makes it a signature outcome and marks the case.
+func binding(why string) outcome { return outcome{"binding", why} }
 
 func write(rel string, b []byte) string {
 	p := filepath.Join(out, rel)
@@ -236,12 +253,10 @@ func detached(key []byte) {
 	add(tcase{"detached-compact", "detached", "Cookbook 4.5 compact form with its detached payload",
 		map[string]string{"token": tok, "key": cbKey, "payload": good}, outcome{"ok", ""}, nil, ""})
 	add(tcase{"detached-flattened", "detached", "Cookbook 4.5 flattened JSON, which has no payload member",
-		map[string]string{"token": flatTok, "key": cbKey, "payload": good}, outcome{"ok", ""},
-		today("parse", "JSON serializations are not read"), ""})
+		map[string]string{"token": flatTok, "key": cbKey, "payload": good}, outcome{"ok", ""}, nil, ""})
 	add(tcase{"detached-general", "detached", "Cookbook 4.5 general JSON serialization (signatures array)",
-		map[string]string{"token": genTok, "key": cbKey, "payload": good}, outcome{"unsupported", "general JSON serialization"},
-		today("parse", "JSON serializations are not read"),
-		"only the flattened form (which ACME uses) is planned; general JSON refused as unsupported"})
+		map[string]string{"token": genTok, "key": cbKey, "payload": good}, outcome{"ok", ""}, nil,
+		"read, as jwt reads what it can: only --profile=acme refuses the general form"})
 	wrong := write("cases/detached/payload-altered.txt", []byte(strings.Replace(pay, "Frodo", "Frodi", 1)))
 	add(tcase{"detached-wrong-payload", "detached", "payload with one letter changed",
 		map[string]string{"token": tok, "key": cbKey, "payload": wrong}, outcome{"signature", ""}, nil, ""})
@@ -399,13 +414,36 @@ func acmeCases(acct, other *rsa.PrivateKey, eab []byte) {
 		return map[string]any{"alg": "RS256", "kid": kid, "nonce": nonce, "url": base + "/new-order"}
 	}
 	save := func(name string, v any) string { return writeJSON("cases/acme/"+name+".json", v) }
-	noJSON := today("parse", "JSON serializations are not read")
+	// What verify does today, without the ACME features: JSON is read,
+	// but an embedded jwk is never used, and no ACME rule is applied.
+	noKeys := today("usage", "the embedded jwk is not used")
+	noRules := today("ok", "verifies as an ordinary JWS")
+	todayOf := map[string]*outcome{
+		"jwk-ok": noKeys, "jwk-private": noKeys, "jwk-not-signer": noKeys,
+		"alg-mac": today("key", "the kid is the account URL, not the EAB key's"),
+	}
+	// Cases for the rules of RFC 8555 that only --profile=acme applies.
+	profiled := map[string]bool{}
+	for _, n := range []string{"general-json", "unprotected-header", "nonce-unprotected", "no-nonce", "no-url",
+		"kid-and-jwk", "neither-kid-nor-jwk", "alg-mac"} {
+		profiled[n] = true
+	}
+	acmeCase := func(name, feature, what string, in map[string]string, exp outcome, dec string) {
+		if profiled[name] || feature != "acme" {
+			in["acme"] = "true"
+		}
+		t := todayOf[name]
+		if t == nil && in["acme"] == "true" {
+			t = noRules
+		}
+		add(tcase{"acme-" + name, feature, what, in, exp, t, dec})
+	}
 	req := func(name, what string, body any, key string, exp outcome, dec string) {
 		in := map[string]string{"token": save(name, body)}
 		if key != "" {
 			in["key"] = key
 		}
-		add(tcase{"acme-" + name, "acme", what, in, exp, noJSON, dec})
+		acmeCase(name, "acme", what, in, exp, dec)
 	}
 	newAcct := js(map[string]any{"termsOfServiceAgreed": true})
 
@@ -424,8 +462,7 @@ func acmeCases(acct, other *rsa.PrivateKey, eab []byte) {
 	c := compact(js(kidHdr()), order, rs256(acct))
 	add(tcase{"acme-compact", "acme", "an ACME request in compact form, which RFC 8555 §6.2 does not allow",
 		map[string]string{"token": writeText("cases/acme/compact.jws", c), "key": acctPub, "acme": "true"},
-		outcome{"parse", "flattened JSON"}, today("ok", "verifies as an ordinary JWS"),
-		"only when ACME checks are asked for, or the header has nonce and url"})
+		outcome{"parse", "flattened JSON"}, noRules, "only under --profile=acme"})
 	g := acmeReq(kidHdr(), order, rs256(acct))
 	req("general-json", "general JSON serialization (signatures array)",
 		map[string]any{"payload": g.Payload, "signatures": []any{map[string]any{"protected": g.Protected, "signature": g.Signature}}},
@@ -477,9 +514,9 @@ func acmeCases(acct, other *rsa.PrivateKey, eab []byte) {
 	req("b64-false", `"b64": false with crit`, acmeReq(h, order, rs256(acct)), acctPub, outcome{"unsupported", "b64"}, "")
 	dup := fmt.Sprintf(`{"protected":%q,"protected":%q,"payload":%q,"signature":%q}`+"\n",
 		f.Protected, b64u(js(jwkHdr())), *f.Payload, f.Signature)
-	add(tcase{"acme-duplicate-member", "acme", "the request object has two protected members",
+	acmeCase("duplicate-member", "acme", "the request object has two protected members",
 		map[string]string{"token": write("cases/acme/duplicate-member.json", []byte(dup)), "key": acctPub},
-		outcome{"parse", "duplicate"}, noJSON, ""})
+		outcome{"parse", "duplicate"}, "")
 	req("extra-member", "a signatures member beside the flattened members",
 		map[string]any{"protected": f.Protected, "payload": f.Payload, "signature": f.Signature, "signatures": []any{}},
 		acctPub, outcome{"parse", "signatures"}, "")
@@ -494,15 +531,15 @@ func acmeCases(acct, other *rsa.PrivateKey, eab []byte) {
 	}
 	eabCase := func(name, what string, inner any, exp outcome, dec string) {
 		body := acmeReq(jwkHdr(), withEAB(inner), rs256(acct))
-		add(tcase{"acme-eab-" + name, "acme-eab", what,
+		acmeCase("eab-"+name, "acme-eab", what,
 			map[string]string{"token": save("eab-"+name, body), "key": acctPub, "eab_key": "acme/keys/eab-hs256.jwk"},
-			exp, noJSON, dec})
+			exp, dec)
 	}
 	eabCase("ok", "a good binding", eabInner(eabHdr(), js(acctJWK), hs256(eab)), outcome{"ok", ""}, "")
-	eabCase("other-key", "the binding names another account key", eabInner(eabHdr(), js(otherJWK), hs256(eab)), outcome{"binding", "jwk"}, "")
+	eabCase("other-key", "the binding names another account key", eabInner(eabHdr(), js(otherJWK), hs256(eab)), binding("jwk"), "")
 	h = eabHdr()
 	h["url"] = base + "/new-order"
-	eabCase("url", "inner url differs from the outer url", eabInner(h, js(acctJWK), hs256(eab)), outcome{"binding", "url"}, "")
+	eabCase("url", "inner url differs from the outer url", eabInner(h, js(acctJWK), hs256(eab)), binding("url"), "")
 	h = eabHdr()
 	h["nonce"] = nonce
 	eabCase("nonce", "inner JWS has a nonce, which §7.3.4 forbids", eabInner(h, js(acctJWK), hs256(eab)), outcome{"parse", "nonce"}, "")
@@ -518,9 +555,9 @@ func acmeCases(acct, other *rsa.PrivateKey, eab []byte) {
 	in.Header = map[string]any{"x-note": "unprotected"}
 	eabCase("unprotected", "inner JWS has an unprotected header", in, outcome{"parse", "unprotected"}, "")
 	body := acmeReq(kidHdr(), withEAB(eabInner(eabHdr(), js(acctJWK), hs256(eab))), rs256(acct))
-	add(tcase{"acme-eab-on-kid-request", "acme-eab", "a binding inside a kid-signed request (only new-account carries one)",
+	acmeCase("eab-on-kid-request", "acme-eab", "a binding inside a kid-signed request (only new-account carries one)",
 		map[string]string{"token": save("eab-on-kid-request", body), "key": acctPub, "eab_key": "acme/keys/eab-hs256.jwk"},
-		outcome{"parse", "externalAccountBinding"}, noJSON, ""})
+		outcome{"parse", "externalAccountBinding"}, "")
 
 	// Key rollover (§7.3.5): inner signed by the new key, carrying its jwk.
 	kcURL := base + "/key-change"
@@ -531,15 +568,15 @@ func acmeCases(acct, other *rsa.PrivateKey, eab []byte) {
 	kcCase := func(name, what string, inner flat, exp outcome) {
 		outer := map[string]any{"alg": "RS256", "kid": kid, "nonce": nonce, "url": kcURL}
 		body := acmeReq(outer, js(inner), rs256(acct))
-		add(tcase{"acme-keychange-" + name, "acme-keychange", what,
-			map[string]string{"token": save("keychange-"+name, body), "key": acctPub}, exp, noJSON, ""})
+		acmeCase("keychange-"+name, "acme-keychange", what,
+			map[string]string{"token": save("keychange-"+name, body), "key": acctPub}, exp, "")
 	}
 	kcCase("ok", "a good rollover", flatten(js(innerHdr()), kcPayload(kid, acctJWK), rs256(other)), outcome{"ok", ""})
 	kcCase("inner-not-signer", "inner jwk is the new key but the old key signed",
 		flatten(js(innerHdr()), kcPayload(kid, acctJWK), rs256(acct)), outcome{"signature", ""})
 	h = innerHdr()
 	h["url"] = base + "/new-order"
-	kcCase("url", "inner url differs from the outer url", flatten(js(h), kcPayload(kid, acctJWK), rs256(other)), outcome{"binding", "url"})
+	kcCase("url", "inner url differs from the outer url", flatten(js(h), kcPayload(kid, acctJWK), rs256(other)), binding("url"))
 	h = innerHdr()
 	h["nonce"] = nonce
 	kcCase("nonce", "inner JWS has a nonce, which §7.3.5 forbids", flatten(js(h), kcPayload(kid, acctJWK), rs256(other)), outcome{"parse", "nonce"})
@@ -548,9 +585,9 @@ func acmeCases(acct, other *rsa.PrivateKey, eab []byte) {
 	h["kid"] = kid
 	kcCase("inner-kid", "inner JWS uses kid instead of jwk", flatten(js(h), kcPayload(kid, acctJWK), rs256(other)), outcome{"parse", "jwk"})
 	kcCase("account", "payload account differs from the outer kid",
-		flatten(js(innerHdr()), kcPayload(base+"/acct/2", acctJWK), rs256(other)), outcome{"binding", "account"})
+		flatten(js(innerHdr()), kcPayload(base+"/acct/2", acctJWK), rs256(other)), binding("account"))
 	kcCase("old-key", "payload oldKey is not the key that signed the outer JWS",
-		flatten(js(innerHdr()), kcPayload(kid, otherJWK), rs256(other)), outcome{"binding", "oldKey"})
+		flatten(js(innerHdr()), kcPayload(kid, otherJWK), rs256(other)), binding("oldKey"))
 
 	// Key authorizations (§8.1): data, checked against gen/acme's values.
 	writeJSON("cases/acme/thumbprints.json", map[string]any{
