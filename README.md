@@ -262,7 +262,10 @@ The rules:
   (such as the RFC 9964 examples) is a JWS but not a JWT: it verifies with a
   `NO CLAIMS CHECKED` warning, unless claims were expected.
 - **`jku` and `x5u` are never followed**, and `x5c` is trusted only with
-  `--ca`.
+  `--ca`. A `jwk` header (as in ACME new-account requests) is used only
+  when no key is given, and then a good signature exits 8: it shows only
+  that the holder of that key signed. A given key pins the signer; a
+  `jwk` with private members is refused.
 - **JSON serializations** (RFC 7515 §7.2) are read as well as the compact
   form: flattened, and general, whose signatures are each verified and
   reported (any that fails sets the exit status). The unprotected

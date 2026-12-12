@@ -28,10 +28,9 @@ CA stay out of scope.
   `nonce`, `url`, and either `jwk` (new accounts, revocation by certificate
   key) or `kid` (the account URL). `jwt` reads JSON serializations now;
   `--profile=acme` will apply these rules, refusing an unprotected header,
-  the general and compact forms, `none` and MACs. A `jwk` is the key that the request
-  chose, so a good signature exits 8, as for NATS tokens that carry their
-  issuer's key; `--key` pins it for 0. POST-as-GET has an empty payload,
-  which is not a detached one.
+  the general and compact forms, `none` and MACs. (A `jwk`-signed request
+  already verifies with exit 8 when no key is given.) POST-as-GET has an
+  empty payload, which is not a detached one.
 - **Nested JWSs**: external account binding (§7.3.4) is an HMAC-signed JWS
   over the account key, inside the payload; key rollover (§7.3.5) is a JWS
   signed by the new key. Show and verify the inner JWS, and check that it

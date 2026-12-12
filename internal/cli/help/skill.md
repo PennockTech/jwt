@@ -61,6 +61,8 @@ and the token's `iss` must match the metadata's spelling),
 `--iss` pins it; non-public hosts refused unless `--allow-private-hosts`), `--ca FILE` with `--ca-name NAME` (the token's x5c
 chain). NATS JWTs need none, but then exit 8 unless
 `--issuer-nkey NKEY|FILE` or `--issuer-nkey-seed FILE` pins the issuer.
+A token with a `jwk` header (ACME new-account requests) needs none either,
+but then exits 8; `--key` pins the expected key for 0.
 
 Expectations: `--aud`, `--iss`, `--sub`, `--jti`, `--typ`, `--require CLAIM`,
 `--leeway DUR` (for exp, nbf and an `iat` in the future). `--payload FILE`

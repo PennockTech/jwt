@@ -3,6 +3,8 @@ package cli
 import (
 	"bytes"
 	"crypto/x509"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"go.pennock.tech/jwt/keysrc"
@@ -334,9 +336,18 @@ func (vr *verifier) check(t *jws.Token, v *view) int {
 	}
 	// selfAnchored: the token chose its own verification key.
 	selfAnchored := (natsPath && len(vr.issuerKeys) == 0) || vr.fromToken
+	embedded := false
 	switch {
 	case natsPath:
 		keys, kstatus, kerr = nats.IssuerKeys(t, vr.issuerKeys)
+	case vr.noSources && t.Header.Has("jwk") && t.Header.Alg != "none":
+		// The key the token carries (as ACME new-account requests do):
+		// it shows only that its holder signed, so exit 8.
+		var k *jwk.Key
+		if k, kerr = headerJWK(t); kerr == nil {
+			keys, selfAnchored, embedded = []*jwk.Key{k}, true, true
+			kstatus = append(kstatus, "key: the token's own jwk header, as no key was given")
+		}
 	case vr.noSources && t.Header.Alg != "none":
 		kerr = errNoKeys
 	default:
@@ -355,8 +366,12 @@ func (vr *verifier) check(t *jws.Token, v *view) int {
 	v.status = append(v.status, kstatus...)
 	vr.reportNotes(false)
 	if kerr != nil {
-		v.status = append(v.status, fmt.Sprintf("signature FAILED (key): %v", kerr))
-		return exitCode(kerr, ExitKey)
+		kind, code := "key", exitCode(kerr, ExitKey)
+		if k := jws.KindOf(kerr); k != 0 {
+			kind, code = k.String(), exitFor(k)
+		}
+		v.status = append(v.status, fmt.Sprintf("signature FAILED (%s): %v", kind, kerr))
+		return code
 	}
 	mark := len(v.status)
 	rc = vr.verifyOne(t, keys, v, extra)
@@ -371,11 +386,42 @@ func (vr *verifier) check(t *jws.Token, v *view) int {
 			rc = vr.verifyOne(t, keys, v, extra)
 		}
 	}
-	if rc == ExitOK && selfAnchored && vr.co.iss == "" {
+	if rc == ExitOK && embedded {
+		rc = ExitUntrusted
+		v.status = append(v.status, "UNTRUSTED KEY: the token's jwk header chose its verification key, so this shows only that the holder of that key signed it (exit 8); give the expected key with --key for exit 0")
+	} else if rc == ExitOK && selfAnchored && vr.co.iss == "" {
 		rc = ExitUntrusted
 		v.status = append(v.status, "UNTRUSTED ISSUER: the token named its own verification key, so this shows only that its iss signed it (exit 8); pin the issuer with --iss, or for NATS with --issuer-nkey or --issuer-nkey-seed, for exit 0")
 	}
 	return rc
+}
+
+// headerJWK returns the key in t's jwk header.  A private key there is
+// refused: it is a leak, and no verifier needs it.
+func headerJWK(t *jws.Token) (*jwk.Key, error) {
+	parseErr := func(format string, args ...any) error {
+		return &jws.Error{Kind: jws.KindParse, Err: fmt.Errorf(format, args...)}
+	}
+	var members map[string]jsontext.Value
+	_ = json.Unmarshal(t.Header.JWK, &members, jsontext.AllowDuplicateNames(true))
+	var private []string
+	for _, m := range slices.Sorted(maps.Keys(members)) {
+		if privateMembers[m] {
+			private = append(private, m)
+		}
+	}
+	if len(private) > 0 {
+		return nil, parseErr("the jwk header holds private key material (%s): a leak of the key; a header jwk must be public", strings.Join(private, ", "))
+	}
+	k, err := jwk.Parse(t.Header.JWK)
+	if err != nil {
+		return nil, parseErr("the jwk header: %v", err)
+	}
+	k.Source = "the token's jwk header"
+	if !t.Header.Protected("jwk") {
+		k.Source += " (unprotected: not signed)"
+	}
+	return k, nil
 }
 
 // x5cKey verifies t's x5c chain against --ca and returns the leaf's key.

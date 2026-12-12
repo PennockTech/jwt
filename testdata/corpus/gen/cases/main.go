@@ -414,12 +414,10 @@ func acmeCases(acct, other *rsa.PrivateKey, eab []byte) {
 		return map[string]any{"alg": "RS256", "kid": kid, "nonce": nonce, "url": base + "/new-order"}
 	}
 	save := func(name string, v any) string { return writeJSON("cases/acme/"+name+".json", v) }
-	// What verify does today, without the ACME features: JSON is read,
-	// but an embedded jwk is never used, and no ACME rule is applied.
-	noKeys := today("usage", "the embedded jwk is not used")
+	// What verify does today without --profile=acme: no ACME rule is
+	// applied.
 	noRules := today("ok", "verifies as an ordinary JWS")
 	todayOf := map[string]*outcome{
-		"jwk-ok": noKeys, "jwk-private": noKeys, "jwk-not-signer": noKeys,
 		"alg-mac": today("key", "the kid is the account URL, not the EAB key's"),
 	}
 	// Cases for the rules of RFC 8555 that only --profile=acme applies.

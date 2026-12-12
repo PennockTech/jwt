@@ -295,7 +295,7 @@ func Header(times Patterns, c Clock, hc HeaderContext) jsonc.Annotator {
 		case "jku", "x5u":
 			return []string{"WARNING: REMOTE KEY URL chosen by the token's author; never fetched automatically"}
 		case "jwk":
-			notes := []string{"WARNING: EMBEDDED KEY chosen by the token's author; never trusted for verification"}
+			notes := []string{"WARNING: EMBEDDED KEY chosen by the token's author; verify uses it only when given no key, and then exits 8 (untrusted)"}
 			if len(hc.EmbeddedJWK) > 0 {
 				notes = append(notes, EmbeddedJWKNotes(hc.EmbeddedJWK)...)
 			}
