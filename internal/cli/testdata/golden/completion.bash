@@ -11,7 +11,7 @@ if (( BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 2) ))
   return 0 2>/dev/null || exit 0
 fi
 
-_jwt_commands="decode show verify diff extract sign keygen jwk jwks nkey hmac cert time base64url b64u completion version help"
+_jwt_commands="decode show verify diff extract sign keygen jwk jwks nkey hmac acme cert time base64url b64u completion version help"
 _jwt_topics="topics algorithms exit-codes input secrets skill"
 
 # _jwt_canon NAME: the command an alias names, in REPLY.
@@ -30,6 +30,7 @@ _jwt_group() {
     jwk) REPLY="convert public thumbprint" ;;
     jwks) REPLY="show" ;;
     nkey) REPLY="export gen import inspect public" ;;
+    acme) REPLY="keyauth" ;;
     cert) REPLY="show" ;;
     *) return 1 ;;
   esac
@@ -133,6 +134,12 @@ _jwt_spec() {
       _jwt_rep=()
       _jwt_alias=([-q]=--quiet [--quiet]=-q)
       _jwt_op=(files 1 1 0) ;;
+    'acme keyauth')
+      _jwt_opts=(-h --help --json --jsonc --token)
+      _jwt_val=([--token]=acme-tokens)
+      _jwt_rep=()
+      _jwt_alias=([-c]=--jsonc [--jsonc]=-c)
+      _jwt_op=(key-files 1 1 0) ;;
     'cert show')
       _jwt_opts=(-h --help --json --jsonc --pem --tz)
       _jwt_val=([--tz]=time-zones)

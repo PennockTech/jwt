@@ -25,18 +25,15 @@ CA stay out of scope.
 
 Done: requests (RFC 8555 §6.2) and the nested JWSs of external account
 binding (§7.3.4) and key rollover (§7.3.5), checked by
-`verify --profile=acme` (see the README).
+`verify --profile=acme`; key authorizations (§8.1) and the values the
+challenges derive from them, by `jwt acme keyauth`; the tls-alpn-01
+`acmeIdentifier` extension (RFC 8737), by `jwt cert show`.
 
 - **Showing nested JWSs**: `show` displays an EAB or key-change payload as
   JSON; decoding the inner JWS in place would help.
 - **Finding requests in captures**: `--extract` finds compact tokens in
   text; ACME requests are JSON bodies, which it could find in `curl -v`
   output too.
-- **Key authorizations** (§8.1): `token.thumbprint`, with the account key's
-  RFC 7638 SHA-256 thumbprint, and the values each challenge derives from
-  it: the dns-01 TXT record (base64url SHA-256), the http-01 response, and
-  the tls-alpn-01 `acmeIdentifier` certificate extension (RFC 8737), which
-  `jwt cert show` should recognise.
 - **Identifiers and extensions** whose objects carry JOSE or certificate
   data: IP identifiers (RFC 8738), STAR (RFC 8739), email (RFC 8823),
   delegation (RFC 9115), subdomains (RFC 9444), authority tokens

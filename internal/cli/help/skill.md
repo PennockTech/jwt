@@ -47,6 +47,7 @@ jwt nkey gen|public|inspect|export|import ...
 jwt extract [FILE|-]                    find the JWTs in headers, cookies, curl -v output, JSON
 jwt diff TOKEN1 TOKEN2                  differences by JSON Pointer path; exit 9 if any
 jwt cert show [FILE|-]                  certificates (PEM, DER, x5c) with thumbprints and pins
+jwt acme keyauth --token TOKEN [KEY]    ACME key authorization, dns-01/http-01/tls-alpn-01 values
 jwt time [TIME ...]                     epoch seconds <-> RFC 3339
 jwt hmac --secret-file FILE [--github|--stripe|--slack] [--expect SIG] [FILE|-]
 jwt base64url [-d] [FILE|-]

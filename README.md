@@ -194,6 +194,7 @@ private keys, seeds) are never accepted there at all. See
 | `jwk thumbprint\|public\|convert` | RFC 7638 thumbprints; strip private material; convert between PEM and JWK. |
 | `jwks show` | Show a JWK Set from a file, a URL or an issuer, with each key annotated. |
 | `nkey gen\|public\|inspect\|export\|import` | NATS nkeys: generate, derive public keys and IDs, describe, and convert to and from JWK or PEM. |
+| `acme keyauth` | ACME (RFC 8555): a challenge token's key authorization, and its http-01, dns-01 and tls-alpn-01 values. Requests are checked by `verify --profile=acme`. |
 | `cert show` | Show certificates (PEM, DER, or the x5c of a JWK, JWK Set or token) with their JOSE thumbprints and pins. |
 | `time` | Convert times: epoch seconds, RFC 3339, durations from now. |
 | `hmac` | Compute or check an HMAC, as webhooks use; presets for GitHub, Stripe and Slack. |
@@ -289,7 +290,11 @@ The rules:
   with the request's `url`, over the account URL and the old key that
   signed the request). A nested JWS that verifies but does not bind the
   request is a signature failure (exit 3). Without `--key`, a
-  `jwk`-signed request verifies with exit 8, as above.
+  `jwk`-signed request verifies with exit 8, as above. `jwt acme keyauth`
+  gives a challenge's key authorization and the values derived from it,
+  and `jwt cert show` recognises a tls-alpn-01 certificate's
+  `acmeIdentifier` (printed like the dns-01 TXT value, so the two
+  compare).
 - **A key's own `x5c` must agree with it.** In a key file or key set, the
   first certificate of a JWK's `x5c` must hold the JWK's key, and `x5t` and
   `x5t#S256` must be its thumbprints; a key that contradicts itself is

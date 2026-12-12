@@ -21,6 +21,7 @@ function __jwt_commands
         'jwks' 'show a JWK Set (file, URL or issuer) with annotations' \
         'nkey' 'gen, public, inspect, export, import: work with NATS nkeys' \
         'hmac' 'compute or check an HMAC (webhooks: GitHub, Stripe, Slack)' \
+        'acme' 'keyauth: ACME key authorizations and challenge values' \
         'cert' 'show certificates (PEM, DER, x5c) with thumbprints and pins' \
         'time' 'convert times: epoch seconds, RFC 3339, durations from now' \
         'base64url' 'base64url (or base64/PEM) encode and decode' \
@@ -61,6 +62,8 @@ function __jwt_subs
             printf '%s\t%s\n' 'show' 'show a JWK Set with each key annotated'
         case 'nkey'
             printf '%s\t%s\n' 'export' 'write signing nkeys as JWK or PEM' 'gen' 'make an nkey pair' 'import' 'turn a JWK, PEM or DER key into an nkey' 'inspect' 'describe each key: kind, role, algorithm, ID' 'public' 'print the full public key of each nkey'
+        case 'acme'
+            printf '%s\t%s\n' 'keyauth' 'key authorization and challenge values for a token'
         case 'cert'
             printf '%s\t%s\n' 'show' 'describe certificates: thumbprints, pins, the chain'
         case '*'
@@ -254,6 +257,11 @@ function __jwt_spec
             __jwt_opt '' '--timestamp' 'timestamps' 0 'the signed TIMESTAMP, epoch seconds or now'
             __jwt_opt '' '--tolerance' 'durations' 0 'with a timestamp: how far from now it may be, a DURATION'
             set -g __jwt_op files 1 1 0
+        case 'acme keyauth'
+            __jwt_opt '' '--json' '' 0 'plain JSON output'
+            __jwt_opt '-c' '--jsonc' '' 0 'JSONC output with // comments'
+            __jwt_opt '' '--token' 'acme-tokens' 0 'the challenge TOKEN from the CA'
+            set -g __jwt_op key-files 1 1 0
         case 'cert show'
             __jwt_opt '' '--json' '' 0 'plain JSON output'
             __jwt_opt '-c' '--jsonc' '' 0 'JSONC output with // comments'
@@ -323,6 +331,12 @@ end
 
 # The kinds of value.  Each __jwt_type_TAG prints the words that
 # complete WORD (its first argument), each after PREFIX (its second).
+functions -q __jwt_type_acme_tokens
+or function __jwt_type_acme_tokens
+    # ACME challenge token: nothing to offer.
+    return 0
+end
+
 functions -q __jwt_type_algorithms
 or function __jwt_type_algorithms
     __jwt_choose $argv

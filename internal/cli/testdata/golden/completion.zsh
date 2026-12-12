@@ -14,6 +14,11 @@
 #
 # Nothing here runs jwt: everything is generated into this file.
 
+(( $+functions[_jwt_type_acme_tokens] )) ||
+_jwt_type_acme_tokens() {
+  _message -e acme-tokens 'ACME challenge token'
+}
+
 (( $+functions[_jwt_type_algorithms] )) ||
 _jwt_type_algorithms() {
   _jwt_choose algorithms 'algorithm' "$@"
@@ -92,6 +97,7 @@ _jwt_type_help_topics() {
       jwk) local -a subs=('convert:convert keys between JWK and PEM' 'public:strip private material from keys' 'thumbprint:print each key'\''s RFC 7638 thumbprint'); _describe -t commands 'jwk sub-command' subs ;;
       jwks) local -a subs=('show:show a JWK Set with each key annotated'); _describe -t commands 'jwks sub-command' subs ;;
       nkey) local -a subs=('export:write signing nkeys as JWK or PEM' 'gen:make an nkey pair' 'import:turn a JWK, PEM or DER key into an nkey' 'inspect:describe each key\: kind, role, algorithm, ID' 'public:print the full public key of each nkey'); _describe -t commands 'nkey sub-command' subs ;;
+      acme) local -a subs=('keyauth:key authorization and challenge values for a token'); _describe -t commands 'acme sub-command' subs ;;
       cert) local -a subs=('show:describe certificates\: thumbprints, pins, the chain'); _describe -t commands 'cert sub-command' subs ;;
     esac
   fi
@@ -330,6 +336,7 @@ _jwt_commands() {
     'jwks:show a JWK Set (file, URL or issuer) with annotations'
     'nkey:gen, public, inspect, export, import\: work with NATS nkeys'
     'hmac:compute or check an HMAC (webhooks\: GitHub, Stripe, Slack)'
+    'acme:keyauth\: ACME key authorizations and challenge values'
     'cert:show certificates (PEM, DER, x5c) with thumbprints and pins'
     'time:convert times\: epoch seconds, RFC 3339, durations from now'
     'base64url:base64url (or base64/PEM) encode and decode'
@@ -803,6 +810,37 @@ _jwt_hmac() {
     '1:file: _jwt_stdin_or _jwt_type_files'
 }
 
+_jwt_acme_keyauth() {
+  _arguments -s -S \
+    '(- *)-h[show usage]' \
+    '(- *)--help[show usage]' \
+    '(--json)--json[plain JSON output]' \
+    '(-c --jsonc)-c[JSONC output with // comments]' \
+    '(-c --jsonc)--jsonc[JSONC output with // comments]' \
+    '(--token)--token=[the challenge TOKEN from the CA]:ACME challenge token: _jwt_type_acme_tokens' \
+    '1:key file (JWK, JWK Set, PEM or DER): _jwt_stdin_or _jwt_type_key_files'
+}
+
+_jwt_acme() {
+  local curcontext="$curcontext" state line ret=1
+  typeset -A opt_args
+  local -a subs=(
+    'keyauth:key authorization and challenge values for a token'
+  )
+  _arguments -C '(- *)-h[show usage]' '(- *)--help[show usage]' \
+    '1: :{_describe -t commands "acme sub-command" subs}' \
+    '*:: :->args' && ret=0
+  case $state in
+    args)
+      curcontext="${curcontext%:*:*}:jwt-acme-$words[1]:"
+      case $words[1] in
+        keyauth) _jwt_acme_keyauth && ret=0 ;;
+      esac
+      ;;
+  esac
+  return ret
+}
+
 _jwt_cert_show() {
   _arguments -s -S \
     '(- *)-h[show usage]' \
@@ -907,6 +945,7 @@ _jwt() {
         jwks) _jwt_jwks && ret=0 ;;
         nkey) _jwt_nkey && ret=0 ;;
         hmac) _jwt_hmac && ret=0 ;;
+        acme) _jwt_acme && ret=0 ;;
         cert) _jwt_cert && ret=0 ;;
         time) _jwt_time && ret=0 ;;
         base64url|b64u) _jwt_base64url && ret=0 ;;
