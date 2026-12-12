@@ -254,9 +254,10 @@ The rules:
   unsupported.
 - **Minimum strength.** Weak keys are refused unless `--allow-weak-crypto` is
   given: today, RSA under 2048 bits and HMAC secrets shorter than their hash.
-- **Claims are checked after the signature.** `exp` and `nbf` honour
-  `--leeway` (default 0) and `--ignore-exp`. `--aud`, `--iss`, `--sub` and
-  `--typ` set expectations (`--typ` follows RFC 9068, e.g. `at+jwt`), and
+- **Claims are checked after the signature.** `exp`, `nbf` and `iat` honour
+  `--leeway` (default 0, never negative); a token issued later than now
+  plus the leeway is refused, and `--ignore-exp` skips only `exp`. `--aud`,
+  `--iss`, `--sub`, `--jti` and `--typ` set expectations (`--typ` follows RFC 9068, e.g. `at+jwt`), and
   `--require CLAIM` demands a claim. A payload that is not a JSON object
   (such as the RFC 9964 examples) is a JWS but not a JWT: it verifies with a
   `NO CLAIMS CHECKED` warning, unless claims were expected.
@@ -499,6 +500,10 @@ the command line. `jwt help secrets` gives the rules in brief; in full:
 - A public key, certificate or public nkey given as an HMAC secret is
   refused (exit 7): anyone could forge with it, as in the algorithm-confusion
   attack. `--dangerous-public-key-secret` allows it, to test that attack.
+- An empty HMAC secret, from a file or a JWK, is refused (exit 5): it is
+  most likely a lookup that failed, and anyone can make its signatures.
+  `--allow-empty-secret` allows it, for building test cases (`verify`,
+  `sign` and `hmac`).
 - HMAC keys in a JWK Set are skipped with a note: a key set is public, so it
   cannot hold a secret.
 - A string in a token that looks like private key material gets a
