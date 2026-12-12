@@ -19,7 +19,7 @@ var exitCodes = []struct {
 }{
 	{ExitOK, "OK: for verify, the signature verified against a key you chose, and the claims are valid"},
 	{ExitParse, "Malformed token or input"},
-	{ExitSignature, "The signature did not verify"},
+	{ExitSignature, "The signature did not verify (or, with --profile=acme, a nested JWS does not bind the request)"},
 	{ExitClaims, "The claims are invalid (expired, wrong audience, …)"},
 	{ExitKey, "No usable key, or loading or fetching a key failed"},
 	{ExitUnsupported, "Unsupported (JWE, unknown algorithm, …)"},

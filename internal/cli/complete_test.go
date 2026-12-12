@@ -140,6 +140,7 @@ func TestCompletionChoices(t *testing.T) {
 			_, err := decodeSecret([]byte("AAAA"), v)
 			return err
 		},
+		"verify --profile": checkProfile,
 		"hmac --hash": func(v string) error {
 			if hmacHashes[v] == nil {
 				return errors.New("no such hash")

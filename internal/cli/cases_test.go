@@ -50,7 +50,7 @@ func TestPlannedFeatureCases(t *testing.T) {
 	}
 	// Inputs the CLI has an option for.  The others belong to features
 	// not yet built: a case using one must say what happens today.
-	supported := []string{"token", "key", "leeway", "ignore_exp", "jti", "payload", "diagnose"}
+	supported := []string{"token", "key", "leeway", "ignore_exp", "jti", "payload", "diagnose", "acme", "eab_key"}
 	silent := 0
 	for _, c := range m.Cases {
 		t.Run(c.Name, func(t *testing.T) {
@@ -76,6 +76,12 @@ func TestPlannedFeatureCases(t *testing.T) {
 			}
 			if p := c.Input["payload"]; p != "" {
 				args = append(args, "--payload", corpus+p)
+			}
+			if c.Input["acme"] == "true" {
+				args = append(args, "--profile=acme")
+			}
+			if k := c.Input["eab_key"]; k != "" {
+				args = append(args, "--eab-key", corpus+k)
 			}
 			if c.Input["diagnose"] == "true" {
 				args = append(args, "--diagnose")

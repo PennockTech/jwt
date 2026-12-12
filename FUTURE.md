@@ -23,18 +23,15 @@ debugging what a client sends and a CA returns. None of it is encryption,
 and `jwt` will not become an ACME client: fetching nonces and talking to a
 CA stay out of scope.
 
-- **Requests** (RFC 8555 §6.2): JWSs in the flattened JSON serialization
-  (RFC 7515 §7.2.2), never compact, with only a protected header: `alg`,
-  `nonce`, `url`, and either `jwk` (new accounts, revocation by certificate
-  key) or `kid` (the account URL). `jwt` reads JSON serializations now;
-  `--profile=acme` will apply these rules, refusing an unprotected header,
-  the general and compact forms, `none` and MACs. (A `jwk`-signed request
-  already verifies with exit 8 when no key is given.) POST-as-GET has an
-  empty payload, which is not a detached one.
-- **Nested JWSs**: external account binding (§7.3.4) is an HMAC-signed JWS
-  over the account key, inside the payload; key rollover (§7.3.5) is a JWS
-  signed by the new key. Show and verify the inner JWS, and check that it
-  binds the outer one (same `url`, the account key or `kid`).
+Done: requests (RFC 8555 §6.2) and the nested JWSs of external account
+binding (§7.3.4) and key rollover (§7.3.5), checked by
+`verify --profile=acme` (see the README).
+
+- **Showing nested JWSs**: `show` displays an EAB or key-change payload as
+  JSON; decoding the inner JWS in place would help.
+- **Finding requests in captures**: `--extract` finds compact tokens in
+  text; ACME requests are JSON bodies, which it could find in `curl -v`
+  output too.
 - **Key authorizations** (§8.1): `token.thumbprint`, with the account key's
   RFC 7638 SHA-256 thumbprint, and the values each challenge derives from
   it: the dns-01 TXT record (base64url SHA-256), the http-01 response, and

@@ -279,6 +279,17 @@ The rules:
   payload being used silently; without `--payload`, an empty segment is
   an empty payload. `--diagnose` notices a trailing newline or a payload
   given base64url-encoded.
+- **ACME requests** (RFC 8555): `--profile=acme` applies the request rules
+  of §6.2: the flattened JSON serialization only, a protected header only,
+  with `nonce`, `url`, and exactly one of `jwk` and `kid`; no MAC, no
+  `none`. It also checks the nested JWS of an external account binding
+  (§7.3.4: a MAC over the account key, with the request's `url`; give the
+  MAC key with `--eab-key FILE`, a JWK or the base64url string a CA hands
+  out) and of a key rollover (§7.3.5: signed by the new key in its `jwk`,
+  with the request's `url`, over the account URL and the old key that
+  signed the request). A nested JWS that verifies but does not bind the
+  request is a signature failure (exit 3). Without `--key`, a
+  `jwk`-signed request verifies with exit 8, as above.
 - **A key's own `x5c` must agree with it.** In a key file or key set, the
   first certificate of a JWK's `x5c` must hold the JWK's key, and `x5t` and
   `x5t#S256` must be its thumbprints; a key that contradicts itself is

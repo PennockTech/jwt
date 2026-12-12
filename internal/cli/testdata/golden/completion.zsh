@@ -186,6 +186,11 @@ _jwt_type_pointers() {
   _message -e pointers 'JSON Pointer such as /nats/expires ('\''*'\'' matches any member)'
 }
 
+(( $+functions[_jwt_type_profiles] )) ||
+_jwt_type_profiles() {
+  _jwt_choose profiles 'profile' "$@"
+}
+
 (( $+functions[_jwt_type_roles] )) ||
 _jwt_type_roles() {
   _jwt_choose roles 'nkey role' "$@"
@@ -361,11 +366,12 @@ RS512:RSASSA-PKCS1-v1_5 SHA-512
 PS512:RSASSA-PSS SHA-512
 SLH-DSA-SHA2-128s:SLH-DSA (draft)
 SLH-DSA-SHAKE-128s:SLH-DSA (draft)'
-_jwt_lists[2]='raw
+_jwt_lists[2]='acme:RFC 8555 ACME requests'
+_jwt_lists[3]='raw
 base64
 base64url
 hex'
-_jwt_lists[3]='ES256:ECDSA P-256
+_jwt_lists[4]='ES256:ECDSA P-256
 ES384:ECDSA P-384
 ES512:ECDSA P-521
 ES256K:ECDSA secp256k1
@@ -387,7 +393,7 @@ RS512:RSASSA-PKCS1-v1_5 SHA-512
 PS512:RSASSA-PSS SHA-512
 SLH-DSA-SHA2-128s:SLH-DSA (draft)
 SLH-DSA-SHAKE-128s:SLH-DSA (draft)'
-_jwt_lists[4]='ES256:ECDSA P-256
+_jwt_lists[5]='ES256:ECDSA P-256
 ES384:ECDSA P-384
 ES512:ECDSA P-521
 ES256K:ECDSA secp256k1
@@ -407,39 +413,39 @@ RS512:RSASSA-PKCS1-v1_5 SHA-512
 PS512:RSASSA-PSS SHA-512
 SLH-DSA-SHA2-128s:SLH-DSA (draft)
 SLH-DSA-SHAKE-128s:SLH-DSA (draft)'
-_jwt_lists[5]='2048
+_jwt_lists[6]='2048
 3072
 4096'
-_jwt_lists[6]='jwk:JSON Web Key
+_jwt_lists[7]='jwk:JSON Web Key
 pem:PEM\: PKCS #8 or SPKI'
-_jwt_lists[7]='Ed25519:ed25519
+_jwt_lists[8]='Ed25519:ed25519
 ML-DSA-44:ml-dsa-44
 ML-DSA-65:ml-dsa-65
 ML-DSA-87:ml-dsa-87
 X25519:x25519
 X-Wing+ML-DSA-44:xwing-ml-dsa-44'
-_jwt_lists[8]='account:account key
+_jwt_lists[9]='account:account key
 cluster:cluster key
 curve:curve (encryption) key
 operator:operator key
 server:server key
 user:user key'
-_jwt_lists[9]='account:account key
+_jwt_lists[10]='account:account key
 cluster:cluster key
 operator:operator key
 server:server key
 user:user key'
-_jwt_lists[10]='hex
+_jwt_lists[11]='hex
 base64
 base64url'
-_jwt_lists[11]='sha256:SHA-256
+_jwt_lists[12]='sha256:SHA-256
 sha384:SHA-384
 sha512:SHA-512
 sha1:SHA-1\: weak, for legacy webhooks'
-_jwt_lists[12]='zsh:native zsh completion (_arguments)
+_jwt_lists[13]='zsh:native zsh completion (_arguments)
 bash:bash 4.2 or later
 fish:fish 3 or later'
-_jwt_lists[13]='cyclonedx:CycloneDX 1.6 JSON
+_jwt_lists[14]='cyclonedx:CycloneDX 1.6 JSON
 spdx:SPDX 2.3 JSON'
 
 _jwt_decode() {
@@ -488,6 +494,7 @@ _jwt_verify() {
     '(--creds)--creds[arguments are NATS-style creds files]' \
     '(--dangerous-public-key-secret)--dangerous-public-key-secret[allow an HMAC secret that is a public key or certificate]' \
     '(--diagnose)--diagnose[on failure, try likely mistakes and report what would have verified]' \
+    '(--eab-key)--eab-key=[with --profile=acme]:file holding a secret: _jwt_type_secret_files' \
     '(--env)--env=[read a token from the environment variable VAR]:environment variable: _jwt_type_env_vars' \
     '(--envelope)--envelope[one JSON object {"header":…,"payload":…} instead of two documents]' \
     '(-x --extract)-x[find the tokens in any text, each labelled with where it was found]' \
@@ -518,11 +525,12 @@ _jwt_verify() {
     '(-H --no-header)--no-header[do not show the JOSE header]' \
     '(--payload)--payload=[the detached payload, exact bytes from FILE, for tokens whose payload segment is empty]:file: _jwt_type_files' \
     '(--payload-only)--payload-only[show only the payload]' \
+    '(--profile)--profile=[apply the rules of PROFILE: acme]:profile: _jwt_type_profiles 2' \
     '(-q --quiet)-q[no token output]' \
     '(-q --quiet)--quiet[no token output]' \
     '(--raw)--raw[print the decoded header and payload bytes exactly, unformatted]' \
     '*--require=[require CLAIM to be present]:claim name: _jwt_type_claims' \
-    '(--secret-encoding)--secret-encoding=[how the HMAC secret is written]:encoding: _jwt_type_encodings 2' \
+    '(--secret-encoding)--secret-encoding=[how the HMAC secret is written]:encoding: _jwt_type_encodings 3' \
     '(--secret-env)--secret-env=[HMAC secret from environment variable VAR]:environment variable: _jwt_type_env_vars' \
     '(--secret-file)--secret-file=[HMAC secret from FILE]:file holding a secret: _jwt_type_secret_files' \
     '(--sub)--sub=[require sub to equal SUB]:subject (sub): _jwt_type_subjects' \
@@ -576,7 +584,7 @@ _jwt_sign() {
   _arguments -s -S \
     '(- *)-h[show usage]' \
     '(- *)--help[show usage]' \
-    '(--alg)--alg=[signing ALG]:algorithm: _jwt_type_algorithms 3' \
+    '(--alg)--alg=[signing ALG]:algorithm: _jwt_type_algorithms 4' \
     '(--allow-empty-secret)--allow-empty-secret[allow an empty HMAC secret from --secret-file or a JWK]' \
     '(--allow-weak-crypto)--allow-weak-crypto[sign with a key below the minimum strength]' \
     '(--any-payload)--any-payload[sign the input bytes exactly, even if not a JSON object]' \
@@ -593,7 +601,7 @@ _jwt_sign() {
     '(--nbf)--nbf=[set nbf to TIME]:time\: RFC 3339, epoch seconds, or a duration from now such as -2h: _jwt_type_times' \
     '(--no-kid)--no-kid[omit kid]' \
     '(--no-typ)--no-typ[omit typ]' \
-    '(--secret-encoding)--secret-encoding=[how the HMAC secret is written]:encoding: _jwt_type_encodings 2' \
+    '(--secret-encoding)--secret-encoding=[how the HMAC secret is written]:encoding: _jwt_type_encodings 3' \
     '(--secret-env)--secret-env=[HMAC secret from environment variable VAR]:environment variable: _jwt_type_env_vars' \
     '(--secret-file)--secret-file=[HMAC secret from FILE]:file holding a secret: _jwt_type_secret_files' \
     '(--typ)--typ=[header TYP]:typ value such as JWT or at+jwt: _jwt_type_types' \
@@ -604,10 +612,10 @@ _jwt_keygen() {
   _arguments -s -S \
     '(- *)-h[show usage]' \
     '(- *)--help[show usage]' \
-    '(--alg)--alg=[the algorithm the key is for, eg ML-DSA-65, Ed25519, ES256, RS256, HS256]:algorithm: _jwt_type_algorithms 4' \
+    '(--alg)--alg=[the algorithm the key is for, eg ML-DSA-65, Ed25519, ES256, RS256, HS256]:algorithm: _jwt_type_algorithms 5' \
     '(--allow-weak-crypto)--allow-weak-crypto[allow sizes below the minimum strength]' \
-    '(--bits)--bits=[RSA modulus size in BITS]:RSA modulus size in bits: _jwt_type_bits 5' \
-    '(--format)--format=[output FORMAT: jwk or pem]:format: _jwt_type_formats 6' \
+    '(--bits)--bits=[RSA modulus size in BITS]:RSA modulus size in bits: _jwt_type_bits 6' \
+    '(--format)--format=[output FORMAT: jwk or pem]:format: _jwt_type_formats 7' \
     '(--kid)--kid=[the KID for JWK output]:key ID (kid): _jwt_type_kids' \
     '(--out)--out=[write the private key to FILE]:new file to write (created 0600; never overwritten): _jwt_type_output_files' \
     '(--public-out)--public-out=[write the public key to FILE]:new file to write (created 0600; never overwritten): _jwt_type_output_files'
@@ -617,7 +625,7 @@ _jwt_jwk_convert() {
   _arguments -s -S \
     '(- *)-h[show usage]' \
     '(- *)--help[show usage]' \
-    '(--format)--format=[output FORMAT: jwk or pem]:format: _jwt_type_formats 6' \
+    '(--format)--format=[output FORMAT: jwk or pem]:format: _jwt_type_formats 7' \
     '(--out)--out=[write to FILE instead of stdout]:new file to write (created 0600; never overwritten): _jwt_type_output_files' \
     '(--private)--private[keep private key material]' \
     '1:key file (JWK, JWK Set, PEM or DER): _jwt_stdin_or _jwt_type_key_files'
@@ -627,7 +635,7 @@ _jwt_jwk_public() {
   _arguments -s -S \
     '(- *)-h[show usage]' \
     '(- *)--help[show usage]' \
-    '(--format)--format=[output FORMAT: jwk or pem]:format: _jwt_type_formats 6' \
+    '(--format)--format=[output FORMAT: jwk or pem]:format: _jwt_type_formats 7' \
     '(--out)--out=[write to FILE instead of stdout]:new file to write (created 0600; never overwritten): _jwt_type_output_files' \
     '1:key file (JWK, JWK Set, PEM or DER): _jwt_stdin_or _jwt_type_key_files'
 }
@@ -703,7 +711,7 @@ _jwt_nkey_export() {
   _arguments -s -S \
     '(- *)-h[show usage]' \
     '(- *)--help[show usage]' \
-    '(--format)--format=[output FORMAT: jwk or pem]:format: _jwt_type_formats 6' \
+    '(--format)--format=[output FORMAT: jwk or pem]:format: _jwt_type_formats 7' \
     '(--kid)--kid=[the KID for JWK output]:key ID (kid): _jwt_type_kids' \
     '(--out)--out=[write to FILE instead of stdout]:new file to write (created 0600; never overwritten): _jwt_type_output_files' \
     '(--private)--private[write private keys for seeds]' \
@@ -714,10 +722,10 @@ _jwt_nkey_gen() {
   _arguments -s -S \
     '(- *)-h[show usage]' \
     '(- *)--help[show usage]' \
-    '(--alg)--alg=[the algorithm: Ed25519, ML-DSA-44, ML-DSA-65 or ML-DSA-87]:algorithm: _jwt_type_algorithms 7' \
+    '(--alg)--alg=[the algorithm: Ed25519, ML-DSA-44, ML-DSA-65 or ML-DSA-87]:algorithm: _jwt_type_algorithms 8' \
     '(--out)--out=[write the seed to FILE instead of stdout]:new file to write (created 0600; never overwritten): _jwt_type_output_files' \
     '(--public-out)--public-out=[write the public key to FILE]:new file to write (created 0600; never overwritten): _jwt_type_output_files' \
-    '1:nkey role: _jwt_type_roles 8'
+    '1:nkey role: _jwt_type_roles 9'
 }
 
 _jwt_nkey_import() {
@@ -726,7 +734,7 @@ _jwt_nkey_import() {
     '(- *)--help[show usage]' \
     '(--out)--out=[write to FILE instead of stdout]:new file to write (created 0600; never overwritten): _jwt_type_output_files' \
     '(--private)--private[write the seed of a private key]' \
-    '(--role)--role=[nkey ROLE: operator, account, user, server or cluster]:nkey role: _jwt_type_roles 9' \
+    '(--role)--role=[nkey ROLE: operator, account, user, server or cluster]:nkey role: _jwt_type_roles 10' \
     '1:key file (JWK, JWK Set, PEM or DER): _jwt_stdin_or _jwt_type_key_files'
 }
 
@@ -780,12 +788,12 @@ _jwt_hmac() {
     '(--allow-empty-secret)--allow-empty-secret[allow an empty secret from --secret-file]' \
     '(--diagnose)--diagnose[on a mismatch, try likely mistakes and report what would match]' \
     '(--expect)--expect=[check against this SIGNATURE rather than print one]:signature\: hex or base64, or the service'\''s header: _jwt_type_signatures' \
-    '(--format)--format=[output FORMAT: hex, base64 or base64url]:format: _jwt_type_formats 10' \
+    '(--format)--format=[output FORMAT: hex, base64 or base64url]:format: _jwt_type_formats 11' \
     '(--github)--github[GitHub webhooks: X-Hub-Signature-256]' \
-    '(--hash)--hash=[the HASH: sha256, sha384, sha512, or sha1]:hash: _jwt_type_hashes 11' \
+    '(--hash)--hash=[the HASH: sha256, sha384, sha512, or sha1]:hash: _jwt_type_hashes 12' \
     '(-q --quiet)-q[with --expect: print nothing]' \
     '(-q --quiet)--quiet[with --expect: print nothing]' \
-    '(--secret-encoding)--secret-encoding=[how the secret is written: raw, base64, base64url or hex]:encoding: _jwt_type_encodings 2' \
+    '(--secret-encoding)--secret-encoding=[how the secret is written: raw, base64, base64url or hex]:encoding: _jwt_type_encodings 3' \
     '(--secret-env)--secret-env=[the secret, from environment variable VAR]:environment variable: _jwt_type_env_vars' \
     '(--secret-file)--secret-file=[the secret, from FILE]:file holding a secret: _jwt_type_secret_files' \
     '(--slack)--slack[Slack request signing: X-Slack-Signature]' \
@@ -858,7 +866,7 @@ _jwt_completion() {
   _arguments -s -S \
     '(- *)-h[show usage]' \
     '(- *)--help[show usage]' \
-    '1:shell: _jwt_type_shells 12'
+    '1:shell: _jwt_type_shells 13'
 }
 
 _jwt_version() {
@@ -867,7 +875,7 @@ _jwt_version() {
     '(- *)--help[show usage]' \
     '(-j --json)-j[JSON for tools]' \
     '(-j --json)--json[JSON for tools]' \
-    '(--sbom)--sbom=[write an SBOM in FORMAT: cyclonedx or spdx]:format: _jwt_type_formats 13'
+    '(--sbom)--sbom=[write an SBOM in FORMAT: cyclonedx or spdx]:format: _jwt_type_formats 14'
 }
 
 _jwt_help() {

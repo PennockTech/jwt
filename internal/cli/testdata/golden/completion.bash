@@ -44,8 +44,8 @@ _jwt_spec() {
       _jwt_alias=([-x]=--extract [--extract]=-x [-f]=--files [--files]=-f [-c]=--jsonc [--jsonc]=-c [-H]=--no-header [--no-header]=-H [-u]=--urls [--urls]=-u [-v]=--verbose [--verbose]=-v)
       _jwt_op=(tokens -1 1 0) ;;
     verify)
-      _jwt_opts=(-h --help --alg --allow-empty-secret --allow-none --allow-private-hosts --allow-weak-crypto --at --aud --ca --ca-name --creds --dangerous-public-key-secret --diagnose --env --envelope --extract --files --ignore-exp --ignore-unknown-crit --insecure-http --iss --issuer --issuer-from-token --issuer-nkey --issuer-nkey-seed --json --jsonc --jti --jwks --key --kid --leeway --nats --no-cache --no-draft-algs --no-header --payload --payload-only --quiet --raw --require --secret-encoding --secret-env --secret-file --sub --time-field --typ --tz --urls --verbose)
-      _jwt_val=([--alg]='algorithms 1 ,' [--at]=times [--aud]=audiences [--ca]=ca-files [--ca-name]=names [--env]=env-vars [--iss]=issuers [--issuer]=issuer-urls [--issuer-nkey]=nkeys [--issuer-nkey-seed]=secret-files [--jti]=jwt-ids [--jwks]=jwks-sources [--key]=key-files [-k]=key-files [--kid]=kids [--leeway]=durations [--payload]=files [--require]=claims [--secret-encoding]='encodings 2' [--secret-env]=env-vars [--secret-file]=secret-files [--sub]=subjects [--time-field]=pointers [--typ]=types [--tz]=time-zones)
+      _jwt_opts=(-h --help --alg --allow-empty-secret --allow-none --allow-private-hosts --allow-weak-crypto --at --aud --ca --ca-name --creds --dangerous-public-key-secret --diagnose --eab-key --env --envelope --extract --files --ignore-exp --ignore-unknown-crit --insecure-http --iss --issuer --issuer-from-token --issuer-nkey --issuer-nkey-seed --json --jsonc --jti --jwks --key --kid --leeway --nats --no-cache --no-draft-algs --no-header --payload --payload-only --profile --quiet --raw --require --secret-encoding --secret-env --secret-file --sub --time-field --typ --tz --urls --verbose)
+      _jwt_val=([--alg]='algorithms 1 ,' [--at]=times [--aud]=audiences [--ca]=ca-files [--ca-name]=names [--eab-key]=secret-files [--env]=env-vars [--iss]=issuers [--issuer]=issuer-urls [--issuer-nkey]=nkeys [--issuer-nkey-seed]=secret-files [--jti]=jwt-ids [--jwks]=jwks-sources [--key]=key-files [-k]=key-files [--kid]=kids [--leeway]=durations [--payload]=files [--profile]='profiles 2' [--require]=claims [--secret-encoding]='encodings 3' [--secret-env]=env-vars [--secret-file]=secret-files [--sub]=subjects [--time-field]=pointers [--typ]=types [--tz]=time-zones)
       _jwt_rep=([--alg]=1 [--aud]=1 [--ca]=1 [--ca-name]=1 [--issuer-nkey]=1 [--issuer-nkey-seed]=1 [--jwks]=1 [--key]=1 [-k]=1 [--require]=1 [--time-field]=1)
       _jwt_alias=([-x]=--extract [--extract]=-x [-f]=--files [--files]=-f [-c]=--jsonc [--jsonc]=-c [-k]=--key [--key]=-k [-H]=--no-header [--no-header]=-H [-q]=--quiet [--quiet]=-q [-u]=--urls [--urls]=-u [-v]=--verbose [--verbose]=-v)
       _jwt_op=(tokens -1 1 0) ;;
@@ -63,25 +63,25 @@ _jwt_spec() {
       _jwt_op=(files -1 1 0) ;;
     sign)
       _jwt_opts=(-h --help --alg --allow-empty-secret --allow-weak-crypto --any-payload --compact --dangerous-embed-private --dangerous-public-key-secret --deterministic --exp --header-file --iat --key --kid --nbf --no-kid --no-typ --secret-encoding --secret-env --secret-file --typ)
-      _jwt_val=([--alg]='algorithms 3' [--exp]=times [--header-file]=json-files [--key]=key-files [-k]=key-files [--kid]=kids [--nbf]=times [--secret-encoding]='encodings 2' [--secret-env]=env-vars [--secret-file]=secret-files [--typ]=types)
+      _jwt_val=([--alg]='algorithms 4' [--exp]=times [--header-file]=json-files [--key]=key-files [-k]=key-files [--kid]=kids [--nbf]=times [--secret-encoding]='encodings 3' [--secret-env]=env-vars [--secret-file]=secret-files [--typ]=types)
       _jwt_rep=([--key]=1 [-k]=1)
       _jwt_alias=([-k]=--key [--key]=-k)
       _jwt_op=(json-files 1 1 0) ;;
     keygen)
       _jwt_opts=(-h --help --alg --allow-weak-crypto --bits --format --kid --out --public-out)
-      _jwt_val=([--alg]='algorithms 4' [--bits]='bits 5' [--format]='formats 6' [--kid]=kids [--out]=output-files [--public-out]=output-files)
+      _jwt_val=([--alg]='algorithms 5' [--bits]='bits 6' [--format]='formats 7' [--kid]=kids [--out]=output-files [--public-out]=output-files)
       _jwt_rep=()
       _jwt_alias=()
       _jwt_op=(none 0 0 0) ;;
     'jwk convert')
       _jwt_opts=(-h --help --format --out --private)
-      _jwt_val=([--format]='formats 6' [--out]=output-files)
+      _jwt_val=([--format]='formats 7' [--out]=output-files)
       _jwt_rep=()
       _jwt_alias=()
       _jwt_op=(key-files 1 1 0) ;;
     'jwk public')
       _jwt_opts=(-h --help --format --out)
-      _jwt_val=([--format]='formats 6' [--out]=output-files)
+      _jwt_val=([--format]='formats 7' [--out]=output-files)
       _jwt_rep=()
       _jwt_alias=()
       _jwt_op=(key-files 1 1 0) ;;
@@ -99,19 +99,19 @@ _jwt_spec() {
       _jwt_op=(jwks-sources 1 1 0) ;;
     'nkey export')
       _jwt_opts=(-h --help --format --kid --out --private)
-      _jwt_val=([--format]='formats 6' [--kid]=kids [--out]=output-files)
+      _jwt_val=([--format]='formats 7' [--kid]=kids [--out]=output-files)
       _jwt_rep=()
       _jwt_alias=()
       _jwt_op=(nkey-files 1 1 0) ;;
     'nkey gen')
       _jwt_opts=(-h --help --alg --out --public-out)
-      _jwt_val=([--alg]='algorithms 7' [--out]=output-files [--public-out]=output-files)
+      _jwt_val=([--alg]='algorithms 8' [--out]=output-files [--public-out]=output-files)
       _jwt_rep=()
       _jwt_alias=()
-      _jwt_op=(roles 1 0 8) ;;
+      _jwt_op=(roles 1 0 9) ;;
     'nkey import')
       _jwt_opts=(-h --help --out --private --role)
-      _jwt_val=([--out]=output-files [--role]='roles 9')
+      _jwt_val=([--out]=output-files [--role]='roles 10')
       _jwt_rep=()
       _jwt_alias=()
       _jwt_op=(key-files 1 1 0) ;;
@@ -129,7 +129,7 @@ _jwt_spec() {
       _jwt_op=(nkeys 1 1 0) ;;
     hmac)
       _jwt_opts=(-h --help --allow-empty-secret --diagnose --expect --format --github --hash --quiet --secret-encoding --secret-env --secret-file --slack --stripe --timestamp --tolerance)
-      _jwt_val=([--expect]=signatures [--format]='formats 10' [--hash]='hashes 11' [--secret-encoding]='encodings 2' [--secret-env]=env-vars [--secret-file]=secret-files [--timestamp]=timestamps [--tolerance]=durations)
+      _jwt_val=([--expect]=signatures [--format]='formats 11' [--hash]='hashes 12' [--secret-encoding]='encodings 3' [--secret-env]=env-vars [--secret-file]=secret-files [--timestamp]=timestamps [--tolerance]=durations)
       _jwt_rep=()
       _jwt_alias=([-q]=--quiet [--quiet]=-q)
       _jwt_op=(files 1 1 0) ;;
@@ -156,10 +156,10 @@ _jwt_spec() {
       _jwt_val=()
       _jwt_rep=()
       _jwt_alias=()
-      _jwt_op=(shells 1 0 12) ;;
+      _jwt_op=(shells 1 0 13) ;;
     version)
       _jwt_opts=(-h --help --json --sbom)
-      _jwt_val=([--sbom]='formats 13')
+      _jwt_val=([--sbom]='formats 14')
       _jwt_rep=()
       _jwt_alias=([-j]=--json [--json]=-j)
       _jwt_op=(none 0 0 0) ;;
@@ -177,18 +177,19 @@ _jwt_spec() {
 _jwt_list() {
   case $1 in
     1) _jwt_r=(none ES256 ES384 ES512 ES256K Ed25519 Ed448 EdDSA ed25519-nkey ed25519 HS256 HS384 HS512 ML-DSA-44 ML-DSA-65 ML-DSA-87 RS256 PS256 RS384 PS384 RS512 PS512 SLH-DSA-SHA2-128s SLH-DSA-SHAKE-128s) ;;
-    2) _jwt_r=(raw base64 base64url hex) ;;
-    3) _jwt_r=(ES256 ES384 ES512 ES256K Ed25519 Ed448 EdDSA ed25519-nkey HS256 HS384 HS512 ML-DSA-44 ML-DSA-65 ML-DSA-87 RS256 PS256 RS384 PS384 RS512 PS512 SLH-DSA-SHA2-128s SLH-DSA-SHAKE-128s) ;;
-    4) _jwt_r=(ES256 ES384 ES512 ES256K Ed25519 Ed448 HS256 HS384 HS512 ML-DSA-44 ML-DSA-65 ML-DSA-87 RS256 PS256 RS384 PS384 RS512 PS512 SLH-DSA-SHA2-128s SLH-DSA-SHAKE-128s) ;;
-    5) _jwt_r=(2048 3072 4096) ;;
-    6) _jwt_r=(jwk pem) ;;
-    7) _jwt_r=(Ed25519 ML-DSA-44 ML-DSA-65 ML-DSA-87 X25519 X-Wing+ML-DSA-44) ;;
-    8) _jwt_r=(account cluster curve operator server user) ;;
-    9) _jwt_r=(account cluster operator server user) ;;
-    10) _jwt_r=(hex base64 base64url) ;;
-    11) _jwt_r=(sha256 sha384 sha512 sha1) ;;
-    12) _jwt_r=(zsh bash fish) ;;
-    13) _jwt_r=(cyclonedx spdx) ;;
+    2) _jwt_r=(acme) ;;
+    3) _jwt_r=(raw base64 base64url hex) ;;
+    4) _jwt_r=(ES256 ES384 ES512 ES256K Ed25519 Ed448 EdDSA ed25519-nkey HS256 HS384 HS512 ML-DSA-44 ML-DSA-65 ML-DSA-87 RS256 PS256 RS384 PS384 RS512 PS512 SLH-DSA-SHA2-128s SLH-DSA-SHAKE-128s) ;;
+    5) _jwt_r=(ES256 ES384 ES512 ES256K Ed25519 Ed448 HS256 HS384 HS512 ML-DSA-44 ML-DSA-65 ML-DSA-87 RS256 PS256 RS384 PS384 RS512 PS512 SLH-DSA-SHA2-128s SLH-DSA-SHAKE-128s) ;;
+    6) _jwt_r=(2048 3072 4096) ;;
+    7) _jwt_r=(jwk pem) ;;
+    8) _jwt_r=(Ed25519 ML-DSA-44 ML-DSA-65 ML-DSA-87 X25519 X-Wing+ML-DSA-44) ;;
+    9) _jwt_r=(account cluster curve operator server user) ;;
+    10) _jwt_r=(account cluster operator server user) ;;
+    11) _jwt_r=(hex base64 base64url) ;;
+    12) _jwt_r=(sha256 sha384 sha512 sha1) ;;
+    13) _jwt_r=(zsh bash fish) ;;
+    14) _jwt_r=(cyclonedx spdx) ;;
   esac
 }
 

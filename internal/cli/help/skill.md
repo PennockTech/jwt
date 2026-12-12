@@ -62,7 +62,9 @@ and the token's `iss` must match the metadata's spelling),
 chain). NATS JWTs need none, but then exit 8 unless
 `--issuer-nkey NKEY|FILE` or `--issuer-nkey-seed FILE` pins the issuer.
 A token with a `jwk` header (ACME new-account requests) needs none either,
-but then exits 8; `--key` pins the expected key for 0.
+but then exits 8; `--key` pins the expected key for 0. For ACME requests
+add `--profile=acme` (RFC 8555 rules, nested EAB and key-change JWSs;
+`--eab-key FILE` verifies the EAB MAC).
 
 Expectations: `--aud`, `--iss`, `--sub`, `--jti`, `--typ`, `--require CLAIM`,
 `--leeway DUR` (for exp, nbf and an `iat` in the future). `--payload FILE`

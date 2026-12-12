@@ -414,12 +414,6 @@ func acmeCases(acct, other *rsa.PrivateKey, eab []byte) {
 		return map[string]any{"alg": "RS256", "kid": kid, "nonce": nonce, "url": base + "/new-order"}
 	}
 	save := func(name string, v any) string { return writeJSON("cases/acme/"+name+".json", v) }
-	// What verify does today without --profile=acme: no ACME rule is
-	// applied.
-	noRules := today("ok", "verifies as an ordinary JWS")
-	todayOf := map[string]*outcome{
-		"alg-mac": today("key", "the kid is the account URL, not the EAB key's"),
-	}
 	// Cases for the rules of RFC 8555 that only --profile=acme applies.
 	profiled := map[string]bool{}
 	for _, n := range []string{"general-json", "unprotected-header", "nonce-unprotected", "no-nonce", "no-url",
@@ -430,11 +424,7 @@ func acmeCases(acct, other *rsa.PrivateKey, eab []byte) {
 		if profiled[name] || feature != "acme" {
 			in["acme"] = "true"
 		}
-		t := todayOf[name]
-		if t == nil && in["acme"] == "true" {
-			t = noRules
-		}
-		add(tcase{"acme-" + name, feature, what, in, exp, t, dec})
+		add(tcase{"acme-" + name, feature, what, in, exp, nil, dec})
 	}
 	req := func(name, what string, body any, key string, exp outcome, dec string) {
 		in := map[string]string{"token": save(name, body)}
@@ -460,7 +450,7 @@ func acmeCases(acct, other *rsa.PrivateKey, eab []byte) {
 	c := compact(js(kidHdr()), order, rs256(acct))
 	add(tcase{"acme-compact", "acme", "an ACME request in compact form, which RFC 8555 §6.2 does not allow",
 		map[string]string{"token": writeText("cases/acme/compact.jws", c), "key": acctPub, "acme": "true"},
-		outcome{"parse", "flattened JSON"}, noRules, "only under --profile=acme"})
+		outcome{"parse", "flattened JSON"}, nil, "only under --profile=acme"})
 	g := acmeReq(kidHdr(), order, rs256(acct))
 	req("general-json", "general JSON serialization (signatures array)",
 		map[string]any{"payload": g.Payload, "signatures": []any{map[string]any{"protected": g.Protected, "signature": g.Signature}}},
