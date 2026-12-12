@@ -61,10 +61,11 @@ challenges derive from them, by `jwt acme keyauth`; the tls-alpn-01
   replacement is standardised. ACME, DPoP, SIOPv2 and RFC 9278 thumbprint
   URIs all use SHA-256.
 
-## Gateway profiles (a possible v0.3.0)
+## Gateway profiles (a possible later release)
 
 Identity-aware proxies sign assertions with their own key-distribution
-conventions. Profiles would know where the keys are and what to expect:
+conventions. Profiles, as further `verify --profile` values beside `acme`,
+would know where the keys are and what to expect:
 
 - **Cloudflare Access**: `Cf-Access-Jwt-Assertion`, keys at
   `https://TEAM.cloudflareaccess.com/cdn-cgi/access/certs`, `aud` the
