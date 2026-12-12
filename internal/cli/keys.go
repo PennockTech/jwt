@@ -24,6 +24,9 @@ type keyOpts struct {
 	secretEnc  string
 	// publicSecret allows an HMAC secret that is a public key.
 	publicSecret bool
+	// allowEmpty allows a 0-byte HMAC secret, for building and debugging
+	// test cases; by default it is taken as a failed lookup.
+	allowEmpty bool
 }
 
 func (k *keyOpts) register(fs *optSet) {
@@ -36,6 +39,7 @@ func (k *keyOpts) register(fs *optSet) {
 	fs.complete("key", "key-files")
 	fs.complete("secret-file", "secret-files")
 	fs.BoolVar(&k.publicSecret, "dangerous-public-key-secret", false, "allow an HMAC secret that is a public key or certificate (the algorithm-confusion attack)")
+	fs.BoolVar(&k.allowEmpty, "allow-empty-secret", false, "allow an empty HMAC secret from --secret-file or a JWK (for test cases: anyone can make its signatures)")
 }
 
 // check refuses --secret-encoding with no secret to decode.
@@ -68,6 +72,12 @@ func (k *keyOpts) load(env *Env, publicOnly bool) (keys []*jwk.Key, notes []stri
 			return nil, notes, fmt.Errorf("%s: %w", f, err)
 		}
 		for _, key := range ks {
+			if hk, ok := key.Key.(alg.HMACKey); ok && len(hk) == 0 {
+				if !k.allowEmpty {
+					return nil, notes, fmt.Errorf("%s: the HMAC secret is empty (a failed lookup?); use --allow-empty-secret to test with it", key.Label())
+				}
+				warnf(env, "WARNING: %s: the HMAC secret is empty (--allow-empty-secret)", f)
+			}
 			if publicOnly {
 				key = key.Public()
 			}
@@ -80,7 +90,10 @@ func (k *keyOpts) load(env *Env, publicOnly bool) (keys []*jwk.Key, notes []stri
 			return fmt.Errorf("%s: %w", source, err)
 		}
 		if len(s) == 0 {
-			return fmt.Errorf("%s: empty secret", source)
+			if !k.allowEmpty {
+				return fmt.Errorf("%s: the HMAC secret is empty (a failed lookup?); use --allow-empty-secret to test with it", source)
+			}
+			warnf(env, "WARNING: %s: the HMAC secret is empty (--allow-empty-secret)", source)
 		}
 		if publicKeyLike(raw) || publicKeyLike(s) {
 			if !k.publicSecret {

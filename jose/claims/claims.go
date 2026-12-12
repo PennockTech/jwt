@@ -26,8 +26,9 @@ type Expect struct {
 	// Audience: if non-empty, the token's aud must contain at least one of
 	// these values.
 	Audience []string
-	// Issuer and Subject: if non-empty, must equal iss / sub exactly.
-	Issuer, Subject string
+	// Issuer, Subject and JTI: if non-empty, must equal iss, sub and jti
+	// exactly (the same code points: no case folding or normalization).
+	Issuer, Subject, JTI string
 	// Type: if non-empty, the header typ must match (RFC 7515 §4.1.9:
 	// case-insensitive, "application/" prefix optional).
 	Type string
@@ -63,7 +64,7 @@ func Validate(headerTyp string, payload []byte, e Expect) []Failure {
 		}
 	}
 
-	expectsClaims := len(e.Audience) > 0 || e.Issuer != "" || e.Subject != "" || len(e.Require) > 0
+	expectsClaims := len(e.Audience) > 0 || e.Issuer != "" || e.Subject != "" || e.JTI != "" || len(e.Require) > 0
 	if !IsClaimsSet(payload) {
 		switch {
 		case bytes.HasPrefix(bytes.TrimLeft(payload, " \t\r\n"), []byte("{")):
@@ -102,9 +103,14 @@ func Validate(headerTyp string, payload []byte, e Expect) []Failure {
 			add("/payload/nbf", "NOT YET VALID until %s", t.UTC().Format(time.RFC3339))
 		}
 	}
+	// iat later than now (plus leeway) means a misconfigured clock or
+	// issuer.  RFC 7519 does not require refusing it; we do, as for nbf.
+	// --ignore-exp does not skip this.
 	if raw, ok := m["iat"]; ok {
-		if _, err := NumericDate(raw); err != nil {
+		if t, err := NumericDate(raw); err != nil {
 			add("/payload/iat", "%v", err)
+		} else if now.Add(e.Leeway).Before(t) {
+			add("/payload/iat", "ISSUED IN THE FUTURE at %s", t.UTC().Format(time.RFC3339Nano))
 		}
 	}
 
@@ -139,6 +145,7 @@ func Validate(headerTyp string, payload []byte, e Expect) []Failure {
 	}
 	checkString("iss", e.Issuer)
 	checkString("sub", e.Subject)
+	checkString("jti", e.JTI)
 	return out
 }
 

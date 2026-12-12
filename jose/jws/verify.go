@@ -55,8 +55,12 @@ type Policy struct {
 	// KID overrides the header's kid for key selection.
 	KID string
 
-	AllowNone         bool
-	AllowWeak         bool
+	AllowNone bool
+	AllowWeak bool
+	// AllowEmptySecret accepts a 0-byte HMAC secret, which is refused by
+	// default as most likely a failed lookup; it is then accepted as weak
+	// without AllowWeak.
+	AllowEmptySecret  bool
 	IgnoreUnknownCrit bool
 	NoDraftAlgs       bool
 
@@ -167,6 +171,10 @@ func Verify(t *Token, keys []*jwk.Key, p Policy) (*Result, error) {
 
 	var compatible []*jwk.Key
 	for _, k := range cands {
+		if hk, ok := k.Key.(alg.HMACKey); ok && len(hk) == 0 && !p.AllowEmptySecret {
+			res.Rejected = append(res.Rejected, fmt.Sprintf("%s: the HMAC secret is empty (a failed lookup?); use --allow-empty-secret to test with it", k.Label()))
+			continue
+		}
 		if why := usable(k, a); why != "" {
 			res.Rejected = append(res.Rejected, fmt.Sprintf("%s: %s", k.Label(), why))
 			continue
@@ -180,7 +188,9 @@ func Verify(t *Token, keys []*jwk.Key, p Policy) (*Result, error) {
 	var weakSkipped []string
 	for _, k := range compatible {
 		as := alg.Assess(a, k.Key)
-		if as.Weak && !p.AllowWeak {
+		hk, isHMAC := k.Key.(alg.HMACKey)
+		empty := isHMAC && len(hk) == 0
+		if as.Weak && !p.AllowWeak && !empty {
 			weakSkipped = append(weakSkipped, fmt.Sprintf("%s: WEAK: %s", k.Label(), as.Reason))
 			continue
 		}
@@ -189,7 +199,10 @@ func Verify(t *Token, keys []*jwk.Key, p Policy) (*Result, error) {
 			continue
 		}
 		res.Key, res.Strength = k, as
-		if as.Weak {
+		switch {
+		case empty:
+			res.Warnings = append(res.Warnings, "WEAK: EMPTY HMAC SECRET ACCEPTED (--allow-empty-secret): anyone can make this signature")
+		case as.Weak:
 			res.Warnings = append(res.Warnings, "WEAK: "+as.Reason+" (accepted: --allow-weak-crypto)")
 		}
 		if a.Status == alg.Draft {

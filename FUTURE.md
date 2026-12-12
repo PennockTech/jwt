@@ -28,11 +28,6 @@ Small gaps found by comparing `jwt` with go-jose:
   key set holds `x5c`, the leaf certificate's key must be the JWK's key, and
   `x5t` and `x5t#S256` must match the leaf. Token headers get these checks
   already; keys do not.
-- **`iat` in the future**: refuse a token issued later than now plus
-  `--leeway`. RFC 7519 does not require this, but a clock or issuer is
-  misconfigured if it happens.
-- **Expected `jti`**: a value to match exactly, as `--iss` and `--sub` do.
-  Today `--require jti` only demands that it is present.
 
 ## ACME (planned)
 

@@ -44,8 +44,8 @@ _jwt_spec() {
       _jwt_alias=([-x]=--extract [--extract]=-x [-f]=--files [--files]=-f [-c]=--jsonc [--jsonc]=-c [-H]=--no-header [--no-header]=-H [-u]=--urls [--urls]=-u [-v]=--verbose [--verbose]=-v)
       _jwt_op=(tokens -1 1 0) ;;
     verify)
-      _jwt_opts=(-h --help --alg --allow-none --allow-private-hosts --allow-weak-crypto --at --aud --ca --ca-name --creds --dangerous-public-key-secret --diagnose --env --envelope --extract --files --ignore-exp --ignore-unknown-crit --insecure-http --iss --issuer --issuer-from-token --issuer-nkey --issuer-nkey-seed --json --jsonc --jwks --key --kid --leeway --nats --no-cache --no-draft-algs --no-header --payload-only --quiet --raw --require --secret-encoding --secret-env --secret-file --sub --time-field --typ --tz --urls --verbose)
-      _jwt_val=([--alg]='algorithms 1 ,' [--at]=times [--aud]=audiences [--ca]=ca-files [--ca-name]=names [--env]=env-vars [--iss]=issuers [--issuer]=issuer-urls [--issuer-nkey]=nkeys [--issuer-nkey-seed]=secret-files [--jwks]=jwks-sources [--key]=key-files [-k]=key-files [--kid]=kids [--leeway]=durations [--require]=claims [--secret-encoding]='encodings 2' [--secret-env]=env-vars [--secret-file]=secret-files [--sub]=subjects [--time-field]=pointers [--typ]=types [--tz]=time-zones)
+      _jwt_opts=(-h --help --alg --allow-empty-secret --allow-none --allow-private-hosts --allow-weak-crypto --at --aud --ca --ca-name --creds --dangerous-public-key-secret --diagnose --env --envelope --extract --files --ignore-exp --ignore-unknown-crit --insecure-http --iss --issuer --issuer-from-token --issuer-nkey --issuer-nkey-seed --json --jsonc --jti --jwks --key --kid --leeway --nats --no-cache --no-draft-algs --no-header --payload-only --quiet --raw --require --secret-encoding --secret-env --secret-file --sub --time-field --typ --tz --urls --verbose)
+      _jwt_val=([--alg]='algorithms 1 ,' [--at]=times [--aud]=audiences [--ca]=ca-files [--ca-name]=names [--env]=env-vars [--iss]=issuers [--issuer]=issuer-urls [--issuer-nkey]=nkeys [--issuer-nkey-seed]=secret-files [--jti]=jwt-ids [--jwks]=jwks-sources [--key]=key-files [-k]=key-files [--kid]=kids [--leeway]=durations [--require]=claims [--secret-encoding]='encodings 2' [--secret-env]=env-vars [--secret-file]=secret-files [--sub]=subjects [--time-field]=pointers [--typ]=types [--tz]=time-zones)
       _jwt_rep=([--alg]=1 [--aud]=1 [--ca]=1 [--ca-name]=1 [--issuer-nkey]=1 [--issuer-nkey-seed]=1 [--jwks]=1 [--key]=1 [-k]=1 [--require]=1 [--time-field]=1)
       _jwt_alias=([-x]=--extract [--extract]=-x [-f]=--files [--files]=-f [-c]=--jsonc [--jsonc]=-c [-k]=--key [--key]=-k [-H]=--no-header [--no-header]=-H [-q]=--quiet [--quiet]=-q [-u]=--urls [--urls]=-u [-v]=--verbose [--verbose]=-v)
       _jwt_op=(tokens -1 1 0) ;;
@@ -62,7 +62,7 @@ _jwt_spec() {
       _jwt_alias=([-j]=--json [--json]=-j)
       _jwt_op=(files -1 1 0) ;;
     sign)
-      _jwt_opts=(-h --help --alg --allow-weak-crypto --any-payload --compact --dangerous-embed-private --dangerous-public-key-secret --deterministic --exp --header-file --iat --key --kid --nbf --no-kid --no-typ --secret-encoding --secret-env --secret-file --typ)
+      _jwt_opts=(-h --help --alg --allow-empty-secret --allow-weak-crypto --any-payload --compact --dangerous-embed-private --dangerous-public-key-secret --deterministic --exp --header-file --iat --key --kid --nbf --no-kid --no-typ --secret-encoding --secret-env --secret-file --typ)
       _jwt_val=([--alg]='algorithms 3' [--exp]=times [--header-file]=json-files [--key]=key-files [-k]=key-files [--kid]=kids [--nbf]=times [--secret-encoding]='encodings 2' [--secret-env]=env-vars [--secret-file]=secret-files [--typ]=types)
       _jwt_rep=([--key]=1 [-k]=1)
       _jwt_alias=([-k]=--key [--key]=-k)
@@ -128,7 +128,7 @@ _jwt_spec() {
       _jwt_alias=()
       _jwt_op=(nkeys 1 1 0) ;;
     hmac)
-      _jwt_opts=(-h --help --diagnose --expect --format --github --hash --quiet --secret-encoding --secret-env --secret-file --slack --stripe --timestamp --tolerance)
+      _jwt_opts=(-h --help --allow-empty-secret --diagnose --expect --format --github --hash --quiet --secret-encoding --secret-env --secret-file --slack --stripe --timestamp --tolerance)
       _jwt_val=([--expect]=signatures [--format]='formats 10' [--hash]='hashes 11' [--secret-encoding]='encodings 2' [--secret-env]=env-vars [--secret-file]=secret-files [--timestamp]=timestamps [--tolerance]=durations)
       _jwt_rep=()
       _jwt_alias=([-q]=--quiet [--quiet]=-q)

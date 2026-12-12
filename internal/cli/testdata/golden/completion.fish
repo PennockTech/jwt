@@ -97,6 +97,7 @@ function __jwt_spec
             set -g __jwt_op tokens -1 1 0
         case 'verify'
             __jwt_opt '' '--alg' 'algorithms 1 ,' 1 'accept only this ALG'
+            __jwt_opt '' '--allow-empty-secret' '' 0 'allow an empty HMAC secret from --secret-file or a JWK'
             __jwt_opt '' '--allow-none' '' 0 'accept unsigned tokens'
             __jwt_opt '' '--allow-private-hosts' '' 0 'let --issuer-from-token fetch from loopback, private and link-local hosts'
             __jwt_opt '' '--allow-weak-crypto' '' 0 'accept keys below the minimum strength'
@@ -121,10 +122,11 @@ function __jwt_spec
             __jwt_opt '' '--issuer-nkey-seed' 'secret-files' 1 'NATS: derive the issuer\'s public key from the nkey seed in FILE'
             __jwt_opt '' '--json' '' 0 'plain JSON output'
             __jwt_opt '-c' '--jsonc' '' 0 'JSONC output with // comments'
+            __jwt_opt '' '--jti' 'jwt-ids' 0 'require jti to equal JTI exactly'
             __jwt_opt '' '--jwks' 'jwks-sources' 1 'JWK Set from URL or file'
             __jwt_opt '-k' '--key' 'key-files' 1 'key FILE: JWK, JWK Set, PEM or DER'
             __jwt_opt '' '--kid' 'kids' 0 'select keys by this KID instead of the header\'s kid'
-            __jwt_opt '' '--leeway' 'durations' 0 'clock skew allowance for exp and nbf, a DURATION such as 30s'
+            __jwt_opt '' '--leeway' 'durations' 0 'clock skew allowance for exp, nbf and iat, a non-negative DURATION such as 30s'
             __jwt_opt '' '--nats' '' 0 'NATS JWT: annotate NATS time fields and nkeys'
             __jwt_opt '' '--no-cache' '' 0 'do not read or write the HTTP cache'
             __jwt_opt '' '--no-draft-algs' '' 0 'refuse algorithms only defined in Internet-Drafts'
@@ -163,6 +165,7 @@ function __jwt_spec
             set -g __jwt_op files -1 1 0
         case 'sign'
             __jwt_opt '' '--alg' 'algorithms 3' 0 'signing ALG'
+            __jwt_opt '' '--allow-empty-secret' '' 0 'allow an empty HMAC secret from --secret-file or a JWK'
             __jwt_opt '' '--allow-weak-crypto' '' 0 'sign with a key below the minimum strength'
             __jwt_opt '' '--any-payload' '' 0 'sign the input bytes exactly, even if not a JSON object'
             __jwt_opt '' '--compact' '' 0 'minify the JSON payload before signing'
@@ -233,6 +236,7 @@ function __jwt_spec
             __jwt_opt '' '--id' '' 0 'print the ID'
             set -g __jwt_op nkeys 1 1 0
         case 'hmac'
+            __jwt_opt '' '--allow-empty-secret' '' 0 'allow an empty secret from --secret-file'
             __jwt_opt '' '--diagnose' '' 0 'on a mismatch, try likely mistakes and report what would match'
             __jwt_opt '' '--expect' 'signatures' 0 'check against this SIGNATURE rather than print one'
             __jwt_opt '' '--format' 'formats 10' 0 'output FORMAT: hex, base64 or base64url'
@@ -410,6 +414,12 @@ or function __jwt_type_jwks_sources
     string match -q -- '*:*' $argv[1]
     or __jwt_files $argv 'JWK Set file'
     __jwt_url $argv
+end
+
+functions -q __jwt_type_jwt_ids
+or function __jwt_type_jwt_ids
+    # JWT ID (jti): nothing to offer.
+    return 0
 end
 
 functions -q __jwt_type_key_files
