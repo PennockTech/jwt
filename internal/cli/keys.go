@@ -8,6 +8,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/nats-io/nkeys"
 
@@ -78,6 +79,7 @@ func (k *keyOpts) load(env *Env, publicOnly bool) (keys []*jwk.Key, notes []stri
 				}
 				warnf(env, "WARNING: %s: the HMAC secret is empty (--allow-empty-secret)", f)
 			}
+			notes = append(notes, keyNotes(env, key)...)
 			if publicOnly {
 				key = key.Public()
 			}
@@ -129,6 +131,21 @@ func (k *keyOpts) load(env *Env, publicOnly bool) (keys []*jwk.Key, notes []stri
 		return nil, nil, errors.New("the key files given hold no keys")
 	}
 	return keys, notes, nil
+}
+
+// keyNotes are what is worth saying about a loaded key: its own notes, and
+// an expired x5c leaf certificate, which is noted, not refused: only the
+// key match matters for a key file, and key sets keep old certificates.
+func keyNotes(env *Env, k *jwk.Key) []string {
+	var out []string
+	for _, n := range k.Notes {
+		out = append(out, fmt.Sprintf("%s: %s", k.Label(), n))
+	}
+	if k.Leaf != nil && env.Now().After(k.Leaf.NotAfter) {
+		out = append(out, fmt.Sprintf("%s: x5c leaf certificate expired %s (the key match is checked; expiry is not enforced)",
+			k.Label(), k.Leaf.NotAfter.UTC().Format(time.RFC3339)))
+	}
+	return out
 }
 
 // publicKeyLike reports whether b, given as an HMAC secret, is a public

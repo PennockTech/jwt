@@ -24,10 +24,6 @@ Small gaps found by comparing `jwt` with go-jose:
   segment is empty against a payload given separately, from a file or
   stdin. Today such a token fails as a bad signature (the JOSE Cookbook's
   example 4.5 is a test that expects that failure).
-- **JWK certificate self-checks** (RFC 7517 §4.7–4.9): when a key file or
-  key set holds `x5c`, the leaf certificate's key must be the JWK's key, and
-  `x5t` and `x5t#S256` must match the leaf. Token headers get these checks
-  already; keys do not.
 
 ## ACME (planned)
 

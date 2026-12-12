@@ -263,6 +263,11 @@ The rules:
   `NO CLAIMS CHECKED` warning, unless claims were expected.
 - **`jku` and `x5u` are never followed**, and `x5c` is trusted only with
   `--ca`.
+- **A key's own `x5c` must agree with it.** In a key file or key set, the
+  first certificate of a JWK's `x5c` must hold the JWK's key, and `x5t` and
+  `x5t#S256` must be its thumbprints; a key that contradicts itself is
+  refused (skipped, with a note, in a key set). An expired certificate is
+  only noted (`--verbose`): the key match is what counts.
 
 **`--diagnose`.** After a failure, this retries likely mistakes and reports
 any that would have verified: an HMAC secret with its trailing newline

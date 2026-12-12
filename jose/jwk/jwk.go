@@ -4,12 +4,14 @@
 package jwk
 
 import (
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/mldsa"
 	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -24,6 +26,7 @@ import (
 
 	"go.pennock.tech/jwt/internal/b64"
 	"go.pennock.tech/jwt/jose/alg"
+	"go.pennock.tech/jwt/jose/x5c"
 )
 
 // Key is a parsed key plus the JWK metadata that matters for selection.
@@ -40,6 +43,12 @@ type Key struct {
 	Thumbprint string
 	// Source describes where the key came from, for messages.
 	Source string
+	// Leaf is the first certificate of the JWK's x5c, whose key Parse
+	// has checked is this key (and x5t, x5t#S256 its thumbprints).  Its
+	// validity dates are not checked: callers may note them.
+	Leaf *x509.Certificate
+	// Notes are things worth saying about the key that are not errors.
+	Notes []string
 }
 
 // Format shows k's Label for every verb, never its key material: a Go
@@ -111,7 +120,9 @@ type raw struct {
 	Pub  string `json:"pub,omitempty"`
 	Priv string `json:"priv,omitempty"`
 
-	X5C []string `json:"x5c,omitempty"`
+	X5C     jsontext.Value `json:"x5c,omitzero"`
+	X5T     string         `json:"x5t,omitempty"`
+	X5TS256 string         `json:"x5t#S256,omitempty"`
 }
 
 // ErrUnsupportedKeyType is wrapped by Parse for key types we do not handle
@@ -213,7 +224,44 @@ func (r *raw) toKey() (*Key, error) {
 		// An oct thumbprint would be a hash of the secret.
 		k.Thumbprint = thumbprint(members)
 	}
+	if err := r.checkCerts(k); err != nil {
+		return nil, err
+	}
 	return k, nil
+}
+
+// checkCerts checks the JWK's own certificate members against its key
+// (RFC 7517 §4.7-4.9): the x5c leaf must hold the same key, and x5t and
+// x5t#S256 must be the leaf's thumbprints.  A key whose members disagree
+// contradicts itself, so it is refused.
+func (r *raw) checkCerts(k *Key) error {
+	if r.X5C == nil {
+		if r.X5T != "" || r.X5TS256 != "" {
+			k.Notes = append(k.Notes, "x5t/x5t#S256 not checked: the JWK has no x5c")
+		}
+		return nil
+	}
+	var list []string
+	if err := json.Unmarshal(r.X5C, &list); err != nil {
+		return fmt.Errorf("JWK x5c: must be an array of strings: %w", opaque(err))
+	}
+	chain, err := x5c.Parse(list)
+	if err != nil {
+		return fmt.Errorf("JWK %w", err)
+	}
+	leaf := chain[0]
+	if _, ok := k.Key.(alg.HMACKey); ok {
+		return errors.New("JWK x5c: an HMAC (oct) key cannot have a certificate")
+	}
+	pub, ok := alg.PublicOf(k.Key).(interface{ Equal(crypto.PublicKey) bool })
+	if !ok || !pub.Equal(leaf.PublicKey) {
+		return errors.New("JWK x5c: the leaf (first) certificate holds a different key from the JWK's")
+	}
+	if err := x5c.CheckThumbprints(r.X5T, r.X5TS256, leaf); err != nil {
+		return fmt.Errorf("JWK %w", err)
+	}
+	k.Leaf = leaf
+	return nil
 }
 
 func (r *raw) rsaKey() (any, error) {

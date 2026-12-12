@@ -203,9 +203,10 @@ func TestRFCKeys(t *testing.T) {
 			if v.Thumbprint != "" && keys[0].Thumbprint != v.Thumbprint {
 				t.Errorf("thumbprint %s, want %s", keys[0].Thumbprint, v.Thumbprint)
 			}
-			// x5c "consistent": the key loads.  The x5c self-check
-			// (FUTURE.md, v0.3.0) will make it also hold for this key
-			// and fail for the mismatched ones in cases/x5c.
+			// The x5c self-check passed: the leaf holds this key.
+			if v.X5C == "consistent" && keys[0].Leaf == nil {
+				t.Error("x5c leaf not checked")
+			}
 		})
 	}
 }

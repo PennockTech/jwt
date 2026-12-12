@@ -268,15 +268,20 @@ type verifier struct {
 	noSources  bool           // no --key, --secret-*, --jwks, --issuer or --ca
 	roots      *x509.CertPool // --ca
 	caNames    []string       // --ca-name
+	unshown    []string       // key notes not yet shown (no --verbose)
 }
 
 // reportNotes writes the key ring's notes to stderr: always, or only with
 // --verbose.
+//
+// Notes not shown are kept, to explain a later failure to find a key.
 func (vr *verifier) reportNotes(always bool) {
 	if always || vr.verbose {
 		for _, n := range vr.ring.notes {
 			warnf(vr.env, "%s", n)
 		}
+	} else {
+		vr.unshown = append(vr.unshown, vr.ring.notes...)
 	}
 	vr.ring.notes = nil
 }
@@ -400,6 +405,12 @@ func (vr *verifier) verifyOne(t *jws.Token, keys []*jwk.Key, v *view, extra []cl
 		v.status = append(v.status, fmt.Sprintf("signature FAILED (%s): %s", kind, lines[0]))
 		for _, l := range lines[1:] {
 			v.status = append(v.status, "  "+strings.TrimSpace(l))
+		}
+		if kind == jws.KindKey {
+			// The key may be one that was skipped while loading.
+			for _, n := range vr.unshown {
+				v.status = append(v.status, "  note: "+n)
+			}
 		}
 		if vr.diagnose {
 			v.status = append(v.status, diagnose(t, keys, vr.pol, kind)...)
