@@ -580,7 +580,13 @@ func (vr *verifier) verifyOne(t *jws.Token, keys []*jwk.Key, v *view, extra []cl
 		}
 	}
 
-	fails := append(claims.Validate(t.Header.Typ, t.PayloadBytes, vr.co.expect(vr.now())), extra...)
+	typ := t.Header.Typ
+	if vr.co.typ != "" && t.Header.Has("typ") && !t.Header.Protected("typ") {
+		// Nothing signs an unprotected typ: anyone could have added it.
+		typ = ""
+		extra = append(extra, claims.Failure{Pointer: "/header/typ", Msg: "typ is in the unprotected header, which is not signed, so it cannot satisfy --typ"})
+	}
+	fails := append(claims.Validate(typ, t.PayloadBytes, vr.co.expect(vr.now())), extra...)
 	if len(fails) == 0 {
 		msg := "claims OK"
 		if !claims.IsClaimsSet(t.PayloadBytes) {

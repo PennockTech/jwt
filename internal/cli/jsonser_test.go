@@ -53,6 +53,8 @@ func TestVerifyJSONSerialization(t *testing.T) {
 		{"detached, no payload given", "", []string{"--secret-file", secretFile, "@" + detached}, ExitParse, []string{"detached"}, nil},
 		{"detached with --payload", "", []string{"--secret-file", secretFile, "--payload", content, "@" + detached}, ExitOK, []string{"signature VERIFIED"}, nil},
 		{"payload changed", "", []string{"--secret-file", secretFile, strings.Replace(flat, p, h, 1)}, ExitSignature, []string{"FAILED"}, nil},
+		{"--typ from the unprotected header", "", []string{"--secret-file", secretFile, "--typ", "at+jwt", strings.Replace(flat, `"signature"`, `"header":{"typ":"at+jwt"},"signature"`, 1)}, ExitClaims,
+			[]string{"claims INVALID"}, nil},
 		{"not JSON", "", []string{"--secret-file", secretFile, `{"protected":`}, ExitParse, []string{"not a JWS or JWE"}, nil},
 	}
 	for _, c := range cases {
