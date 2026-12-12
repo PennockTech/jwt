@@ -76,7 +76,7 @@ func checkJWS(t *jws.Token, inner string, nonce bool) error {
 		return failf(jws.KindParse, "%s: an unprotected header is forbidden (RFC 8555 §6.2); it has %s", what, strings.Join(ns, ", "))
 	}
 	h := &t.Header
-	if a, ok := alg.Lookup(h.Alg); ok && (a.Family == alg.FamHMAC) && inner == "" {
+	if a, ok := alg.Lookup(h.Alg); ok && a.Family == alg.FamHMAC && inner == "" {
 		return failf(jws.KindPolicy, "%s: alg %s is a MAC, which RFC 8555 §6.2 forbids for requests", what, h.Alg)
 	}
 	if nonce && !h.Has("nonce") {
@@ -156,7 +156,7 @@ func checkEAB(outer *jws.Token, raw jsontext.Value, keys []*jwk.Key, pol jws.Pol
 	if err != nil {
 		return nil, err
 	}
-	if a, ok := alg.Lookup(t.Header.Alg); !ok || !(a.Family == alg.FamHMAC) {
+	if a, ok := alg.Lookup(t.Header.Alg); !ok || a.Family != alg.FamHMAC {
 		return nil, failf(jws.KindPolicy, "ACME %s: alg %s is not a MAC (RFC 8555 §7.3.4 requires one)", what, t.Header.Alg)
 	}
 	if t.Header.Has("jwk") {
