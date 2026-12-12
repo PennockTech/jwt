@@ -263,8 +263,15 @@ The rules:
   `NO CLAIMS CHECKED` warning, unless claims were expected.
 - **`jku` and `x5u` are never followed**, and `x5c` is trusted only with
   `--ca`.
+- **JSON serializations** (RFC 7515 §7.2) are read as well as the compact
+  form: flattened, and general, whose signatures are each verified and
+  reported (any that fails sets the exit status). The unprotected
+  `header` is shown apart from the protected one, since nothing signs it,
+  and a member in both is refused. A file may hold one over several
+  lines, or one per line.
 - **Detached payloads** (RFC 7515 Appendix F): `--payload FILE` gives the
-  exact bytes of the payload of a token whose payload segment is empty.
+  exact bytes of the payload of a token whose payload segment is empty,
+  or of a JSON serialization with no `payload` member.
   A token with its own payload is refused (exit 64) rather than either
   payload being used silently; without `--payload`, an empty segment is
   an empty payload. `--diagnose` notices a trailing newline or a payload

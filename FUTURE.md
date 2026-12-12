@@ -26,8 +26,9 @@ CA stay out of scope.
 - **Requests** (RFC 8555 §6.2): JWSs in the flattened JSON serialization
   (RFC 7515 §7.2.2), never compact, with only a protected header: `alg`,
   `nonce`, `url`, and either `jwk` (new accounts, revocation by certificate
-  key) or `kid` (the account URL). Decode and verify these, refusing an
-  unprotected header, `none` and MACs. A `jwk` is the key that the request
+  key) or `kid` (the account URL). `jwt` reads JSON serializations now;
+  `--profile=acme` will apply these rules, refusing an unprotected header,
+  the general and compact forms, `none` and MACs. A `jwk` is the key that the request
   chose, so a good signature exits 8, as for NATS tokens that carry their
   issuer's key; `--key` pins it for 0. POST-as-GET has an empty payload,
   which is not a detached one.

@@ -17,6 +17,13 @@ plain file name (jwt cert show FILE), and with -f or --creds so do these.
 
 A file or stdin may hold several tokens, one per line, and each is
 processed.  Surrounding whitespace and a leading "Bearer " are ignored.
+
+Besides the compact form (three dot-separated parts), a token may be a
+JWS JSON serialization (RFC 7515 §7.2), as ACME requests are: flattened,
+or general with a "signatures" array, whose signatures are each shown
+and verified on their own.  It may span lines, or there may be one on
+each line.  Members of the unprotected "header" are shown apart from
+the protected header: nothing signs them.
 A command is always needed: "jwt decode TOKEN" (or "jwt show TOKEN"),
 never just "jwt TOKEN".
 

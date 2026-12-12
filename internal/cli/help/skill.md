@@ -64,7 +64,8 @@ chain). NATS JWTs need none, but then exit 8 unless
 
 Expectations: `--aud`, `--iss`, `--sub`, `--jti`, `--typ`, `--require CLAIM`,
 `--leeway DUR` (for exp, nbf and an `iat` in the future). `--payload FILE`
-gives a detached payload (a token with an empty payload segment). `--at TIME` checks times as at another moment.
+gives a detached payload (a token with an empty payload segment, or JSON
+with no `payload` member). `--at TIME` checks times as at another moment.
 
 To find tokens in a log, HTTP capture or cookie jar, use `jwt extract` or
 `--extract`, rather than copying them out by hand: it never prints values
