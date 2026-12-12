@@ -113,7 +113,7 @@ func TimeComment(raw jsontext.Value, field string, c Clock) []string {
 			}
 		case "iat":
 			if c.Now.Add(c.Leeway).Before(t) {
-				out += " WARNING: ISSUED IN THE FUTURE"
+				out += " ISSUED IN THE FUTURE"
 			}
 		}
 	}

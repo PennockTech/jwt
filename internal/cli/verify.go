@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"go.pennock.tech/jwt/keysrc"
 	"maps"
@@ -74,16 +75,18 @@ type claimOpts struct {
 	ignoreExp bool
 	aud       stringList
 	iss, sub  string
+	jti       string
 	typ       string
 	require   stringList
 }
 
 func (c *claimOpts) register(fs *optSet) {
-	fs.DurationVar(&c.leeway, "leeway", 0, "clock skew allowance for exp and nbf, a `DURATION` such as 30s")
+	fs.DurationVar(&c.leeway, "leeway", 0, "clock skew allowance for exp, nbf and iat, a non-negative `DURATION` such as 30s")
 	fs.BoolVar(&c.ignoreExp, "ignore-exp", false, "do not fail expired tokens (debugging)")
 	fs.Var(&c.aud, "aud", "require aud to contain `AUD` (repeatable: any one suffices)")
 	fs.StringVar(&c.iss, "iss", "", "require iss to equal `ISS`")
 	fs.StringVar(&c.sub, "sub", "", "require sub to equal `SUB`")
+	fs.StringVar(&c.jti, "jti", "", "require jti to equal `JTI` exactly")
 	fs.StringVar(&c.typ, "typ", "", "require the header `TYP`, eg at+jwt (RFC 9068)")
 	fs.Var(&c.require, "require", "require `CLAIM` to be present (repeatable)")
 }
@@ -91,8 +94,18 @@ func (c *claimOpts) register(fs *optSet) {
 func (c *claimOpts) expect(now time.Time) claims.Expect {
 	return claims.Expect{
 		Now: now, Leeway: c.leeway, IgnoreExp: c.ignoreExp,
-		Audience: c.aud, Issuer: c.iss, Subject: c.sub, Type: c.typ, Require: c.require,
+		Audience: c.aud, Issuer: c.iss, Subject: c.sub, JTI: c.jti, Type: c.typ, Require: c.require,
 	}
+}
+
+// check refuses option values that would invert a check: a negative
+// leeway would make exp, nbf and iat stricter than the clock and pass an
+// iat in the future backwards.
+func (c *claimOpts) check() error {
+	if c.leeway < 0 {
+		return errors.New("option --leeway must not be negative")
+	}
+	return nil
 }
 
 func exitFor(k jws.ErrKind) int {
@@ -147,6 +160,7 @@ func runVerify(env *Env, args []string) int {
 	}
 	remote := ro.issuer != "" || ro.issuerFromToken || slices.ContainsFunc(ro.jwks, isURL)
 	err = firstErr(
+		co.check(),
 		in.check(fs, true, remote),
 		d.check(fs, true, quiet),
 		ko.check(fs),

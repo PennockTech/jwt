@@ -353,36 +353,33 @@ func claims(key []byte) {
 		}
 		add(tcase{"iat-" + name, "iat", what, in, exp, td, dec})
 	}
-	silent := today("ok", "iat in the future is not checked: silently accepted")
 	iat("now", "iat equal to now", fmt.Sprint(n), "", nil, outcome{"ok", ""}, nil, "")
 	iat("past", "iat a second ago", fmt.Sprint(n-1), "", nil, outcome{"ok", ""}, nil, "")
-	iat("future-1s", "iat one second ahead, no leeway", fmt.Sprint(n+1), "", nil, outcome{"claims", "iat"}, silent, "")
+	iat("future-1s", "iat one second ahead, no leeway", fmt.Sprint(n+1), "", nil, outcome{"claims", "iat"}, nil, "")
 	iat("future-half-second", "iat half a second ahead (fractional NumericDate), no leeway", fmt.Sprintf("%d.5", n), "", nil,
-		outcome{"claims", "iat"}, silent, "")
+		outcome{"claims", "iat"}, nil, "")
 	iat("at-leeway", "iat exactly the leeway ahead", fmt.Sprint(n+30), "30s", nil, outcome{"ok", ""}, nil, "")
-	iat("past-leeway", "iat one second beyond the leeway", fmt.Sprint(n+31), "30s", nil, outcome{"claims", "iat"}, silent, "")
+	iat("past-leeway", "iat one second beyond the leeway", fmt.Sprint(n+31), "30s", nil, outcome{"claims", "iat"}, nil, "")
 	iat("future-ignore-exp", "iat in the future with --ignore-exp, which must not hide it", fmt.Sprint(n+3600), "",
-		map[string]string{"ignore_exp": "true"}, outcome{"claims", "iat"}, silent, "")
+		map[string]string{"ignore_exp": "true"}, outcome{"claims", "iat"}, nil, "")
 	iat("not-number", "iat is a string", `"`+fmt.Sprint(n)+`"`, "", nil, outcome{"claims", "NumericDate"}, nil, "")
 	iat("negative-leeway", "a negative --leeway would make every check stricter, or pass a future iat backwards",
-		fmt.Sprint(n), "-1s", nil, outcome{"usage", "leeway"}, today("ok", "a negative leeway is accepted"),
-		"refuse a negative --leeway")
+		fmt.Sprint(n), "-1s", nil, outcome{"usage", "leeway"}, nil, "")
 
 	jti := func(name, what, payload, want string, exp outcome, td *outcome, dec string) {
 		add(tcase{"jti-" + name, "jti", what,
 			map[string]string{"token": tok("jti", name, []byte(payload)), "key": cbKey, "jti": want}, exp, td, dec})
 	}
-	unchecked := today("ok", "there is no option for an expected jti: not checked")
-	jti("match", "jti equals the expected value", `{"jti":"a1b2c3"}`, "a1b2c3", outcome{"ok", ""}, unchecked, "")
-	jti("mismatch", "jti differs in the last character", `{"jti":"a1b2c4"}`, "a1b2c3", outcome{"claims", "jti"}, unchecked, "")
-	jti("absent", "no jti claim", `{"sub":"x"}`, "a1b2c3", outcome{"claims", "jti is absent"}, unchecked, "")
-	jti("case", "jti differs only in case", `{"jti":"A1B2C3"}`, "a1b2c3", outcome{"claims", "jti"}, unchecked, "")
-	jti("number", "jti is the number 123, expected the string 123", `{"jti":123}`, "123", outcome{"claims", "not a string"}, unchecked, "")
+	jti("match", "jti equals the expected value", `{"jti":"a1b2c3"}`, "a1b2c3", outcome{"ok", ""}, nil, "")
+	jti("mismatch", "jti differs in the last character", `{"jti":"a1b2c4"}`, "a1b2c3", outcome{"claims", "jti"}, nil, "")
+	jti("absent", "no jti claim", `{"sub":"x"}`, "a1b2c3", outcome{"claims", "jti is absent"}, nil, "")
+	jti("case", "jti differs only in case", `{"jti":"A1B2C3"}`, "a1b2c3", outcome{"claims", "jti"}, nil, "")
+	jti("number", "jti is the number 123, expected the string 123", `{"jti":123}`, "123", outcome{"claims", "not a string"}, nil, "")
 	jti("unicode-normalization", "jti is NFC (é as one code point); expected NFD (e and a combining accent)",
-		`{"jti":"café"}`, "café", outcome{"claims", "jti"}, unchecked, "exact code points, no normalization")
+		`{"jti":"café"}`, "café", outcome{"claims", "jti"}, nil, "exact code points, no normalization")
 	jti("empty-expected", "an empty expected jti, which would otherwise check nothing", `{"jti":""}`, "",
-		outcome{"usage", "non-empty"}, unchecked, "")
-	jti("duplicate", "two jti members", `{"jti":"a1b2c3","jti":"zzz"}`, "a1b2c3", outcome{"claims", "duplicate"}, today("claims", "duplicate members are refused already"), "")
+		outcome{"usage", "non-empty"}, nil, "")
+	jti("duplicate", "two jti members", `{"jti":"a1b2c3","jti":"zzz"}`, "a1b2c3", outcome{"claims", "duplicate"}, nil, "")
 }
 
 // acmeReq builds a flattened JWS from a protected header and payload.

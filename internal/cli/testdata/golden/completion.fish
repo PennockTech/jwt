@@ -121,10 +121,11 @@ function __jwt_spec
             __jwt_opt '' '--issuer-nkey-seed' 'secret-files' 1 'NATS: derive the issuer\'s public key from the nkey seed in FILE'
             __jwt_opt '' '--json' '' 0 'plain JSON output'
             __jwt_opt '-c' '--jsonc' '' 0 'JSONC output with // comments'
+            __jwt_opt '' '--jti' 'jwt-ids' 0 'require jti to equal JTI exactly'
             __jwt_opt '' '--jwks' 'jwks-sources' 1 'JWK Set from URL or file'
             __jwt_opt '-k' '--key' 'key-files' 1 'key FILE: JWK, JWK Set, PEM or DER'
             __jwt_opt '' '--kid' 'kids' 0 'select keys by this KID instead of the header\'s kid'
-            __jwt_opt '' '--leeway' 'durations' 0 'clock skew allowance for exp and nbf, a DURATION such as 30s'
+            __jwt_opt '' '--leeway' 'durations' 0 'clock skew allowance for exp, nbf and iat, a non-negative DURATION such as 30s'
             __jwt_opt '' '--nats' '' 0 'NATS JWT: annotate NATS time fields and nkeys'
             __jwt_opt '' '--no-cache' '' 0 'do not read or write the HTTP cache'
             __jwt_opt '' '--no-draft-algs' '' 0 'refuse algorithms only defined in Internet-Drafts'
@@ -410,6 +411,12 @@ or function __jwt_type_jwks_sources
     string match -q -- '*:*' $argv[1]
     or __jwt_files $argv 'JWK Set file'
     __jwt_url $argv
+end
+
+functions -q __jwt_type_jwt_ids
+or function __jwt_type_jwt_ids
+    # JWT ID (jti): nothing to offer.
+    return 0
 end
 
 functions -q __jwt_type_key_files

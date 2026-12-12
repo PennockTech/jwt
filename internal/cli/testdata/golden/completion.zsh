@@ -126,6 +126,11 @@ _jwt_type_jwks_sources() {
   return ret
 }
 
+(( $+functions[_jwt_type_jwt_ids] )) ||
+_jwt_type_jwt_ids() {
+  _message -e jwt-ids 'JWT ID (jti)'
+}
+
 (( $+functions[_jwt_type_key_files] )) ||
 _jwt_type_key_files() {
   local curcontext="${curcontext%:*}:key-files" ret=1
@@ -499,11 +504,12 @@ _jwt_verify() {
     '(--json)--json[plain JSON output]' \
     '(-c --jsonc)-c[JSONC output with // comments]' \
     '(-c --jsonc)--jsonc[JSONC output with // comments]' \
+    '(--jti)--jti=[require jti to equal JTI exactly]:JWT ID (jti): _jwt_type_jwt_ids' \
     '*--jwks=[JWK Set from URL or file]:JWK Set file: _jwt_type_jwks_sources' \
     '*-k+[key FILE: JWK, JWK Set, PEM or DER]:key file (JWK, JWK Set, PEM or DER): _jwt_type_key_files' \
     '*--key=[key FILE: JWK, JWK Set, PEM or DER]:key file (JWK, JWK Set, PEM or DER): _jwt_type_key_files' \
     '(--kid)--kid=[select keys by this KID instead of the header'\''s kid]:key ID (kid): _jwt_type_kids' \
-    '(--leeway)--leeway=[clock skew allowance for exp and nbf, a DURATION such as 30s]:duration such as 30s, 5m or 1h: _jwt_type_durations' \
+    '(--leeway)--leeway=[clock skew allowance for exp, nbf and iat, a non-negative DURATION such as 30s]:duration such as 30s, 5m or 1h: _jwt_type_durations' \
     '(--nats)--nats[NATS JWT: annotate NATS time fields and nkeys]' \
     '(--no-cache)--no-cache[do not read or write the HTTP cache]' \
     '(--no-draft-algs)--no-draft-algs[refuse algorithms only defined in Internet-Drafts]' \
