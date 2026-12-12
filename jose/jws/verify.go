@@ -126,6 +126,9 @@ func Verify(t *Token, keys []*jwk.Key, p Policy) (*Result, error) {
 	if len(t.Problems) > 0 {
 		return nil, fail(KindParse, "%s", t.Problems[0])
 	}
+	if t.PayloadAbsent && !t.Detached {
+		return nil, fail(KindParse, `the payload is detached (there is no "payload" member): give it separately`)
+	}
 	a, ok := alg.Lookup(t.Header.Alg)
 	if !ok {
 		return nil, fail(KindUnsupported, "unknown or unsupported alg %q", t.Header.Alg)

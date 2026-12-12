@@ -23,23 +23,17 @@ debugging what a client sends and a CA returns. None of it is encryption,
 and `jwt` will not become an ACME client: fetching nonces and talking to a
 CA stay out of scope.
 
-- **Requests** (RFC 8555 §6.2): JWSs in the flattened JSON serialization
-  (RFC 7515 §7.2.2), never compact, with only a protected header: `alg`,
-  `nonce`, `url`, and either `jwk` (new accounts, revocation by certificate
-  key) or `kid` (the account URL). Decode and verify these, refusing an
-  unprotected header, `none` and MACs. A `jwk` is the key that the request
-  chose, so a good signature exits 8, as for NATS tokens that carry their
-  issuer's key; `--key` pins it for 0. POST-as-GET has an empty payload,
-  which is not a detached one.
-- **Nested JWSs**: external account binding (§7.3.4) is an HMAC-signed JWS
-  over the account key, inside the payload; key rollover (§7.3.5) is a JWS
-  signed by the new key. Show and verify the inner JWS, and check that it
-  binds the outer one (same `url`, the account key or `kid`).
-- **Key authorizations** (§8.1): `token.thumbprint`, with the account key's
-  RFC 7638 SHA-256 thumbprint, and the values each challenge derives from
-  it: the dns-01 TXT record (base64url SHA-256), the http-01 response, and
-  the tls-alpn-01 `acmeIdentifier` certificate extension (RFC 8737), which
-  `jwt cert show` should recognise.
+Done: requests (RFC 8555 §6.2) and the nested JWSs of external account
+binding (§7.3.4) and key rollover (§7.3.5), checked by
+`verify --profile=acme`; key authorizations (§8.1) and the values the
+challenges derive from them, by `jwt acme keyauth`; the tls-alpn-01
+`acmeIdentifier` extension (RFC 8737), by `jwt cert show`.
+
+- **Showing nested JWSs**: `show` displays an EAB or key-change payload as
+  JSON; decoding the inner JWS in place would help.
+- **Finding requests in captures**: `--extract` finds compact tokens in
+  text; ACME requests are JSON bodies, which it could find in `curl -v`
+  output too.
 - **Identifiers and extensions** whose objects carry JOSE or certificate
   data: IP identifiers (RFC 8738), STAR (RFC 8739), email (RFC 8823),
   delegation (RFC 9115), subdomains (RFC 9444), authority tokens

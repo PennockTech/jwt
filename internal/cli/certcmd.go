@@ -11,8 +11,10 @@ import (
 	"strings"
 	"time"
 
+	"go.pennock.tech/jwt/internal/b64"
 	"go.pennock.tech/jwt/internal/describe"
 	"go.pennock.tech/jwt/internal/jsonc"
+	"go.pennock.tech/jwt/jose/acme"
 	"go.pennock.tech/jwt/jose/alg"
 	"go.pennock.tech/jwt/jose/jwk"
 	"go.pennock.tech/jwt/jose/jws"
@@ -244,7 +246,10 @@ type certView struct {
 	KeyUsage     []string         `json:"keyUsage,omitempty"`
 	ExtKeyUsage  []string         `json:"extKeyUsage,omitempty"`
 	Fingerprints certFingerprints `json:"fingerprints"`
-	PEM          string           `json:"pem,omitempty"`
+	// ACMEIdentifier is the tls-alpn-01 acmeIdentifier extension's
+	// digest, base64url as a dns-01 TXT record would show it.
+	ACMEIdentifier string `json:"acmeIdentifier,omitempty"`
+	PEM            string `json:"pem,omitempty"`
 }
 
 func showCert(env *Env, fs *optSet, d *displayOpts, c, next *x509.Certificate, label string, withPEM bool) error {
@@ -278,9 +283,25 @@ func showCert(env *Env, fs *optSet, d *displayOpts, c, next *x509.Certificate, l
 			v.Fingerprints.JWK = tp
 		}
 	}
+	acmeID, acmeErr := acme.FindIdentifier(c)
+	switch {
+	case acmeID != nil && acmeID.Digest != nil:
+		v.ACMEIdentifier = b64.EncodeURL(acmeID.Digest)
+	case acmeID != nil:
+		v.ACMEIdentifier = "(malformed)"
+	}
 	now := env.Now()
 	ann := func(path jsonc.Path, raw jsontext.Value) []string {
 		switch path.Pointer() {
+		case "/acmeIdentifier":
+			out := []string{"ACME tls-alpn-01 (RFC 8737): SHA-256 of the key authorization, base64url, as its dns-01 TXT record would be"}
+			if acmeErr != nil {
+				out = append(out, "WARNING: "+acmeErr.Error())
+			}
+			if !acmeID.Critical {
+				out = append(out, "WARNING: NOT CRITICAL: RFC 8737 §3 requires the acmeIdentifier extension to be critical")
+			}
+			return out
 		case "/subject":
 			if c.Subject.String() == c.Issuer.String() {
 				return []string{"self-issued"}

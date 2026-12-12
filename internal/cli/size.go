@@ -22,6 +22,9 @@ var sizeLimits = []struct {
 // Post-quantum signatures make this common: an ML-DSA-65 signature alone
 // is 4412 base64url characters.
 func sizeNotes(t *jws.Token) []string {
+	if t.IsJSON() {
+		return nil // a JSON serialization travels in a body
+	}
 	n := len(t.Raw)
 	var over string
 	for _, l := range sizeLimits {

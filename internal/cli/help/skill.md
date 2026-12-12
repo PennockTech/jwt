@@ -47,6 +47,7 @@ jwt nkey gen|public|inspect|export|import ...
 jwt extract [FILE|-]                    find the JWTs in headers, cookies, curl -v output, JSON
 jwt diff TOKEN1 TOKEN2                  differences by JSON Pointer path; exit 9 if any
 jwt cert show [FILE|-]                  certificates (PEM, DER, x5c) with thumbprints and pins
+jwt acme keyauth --token TOKEN [KEY]    ACME key authorization, dns-01/http-01/tls-alpn-01 values
 jwt time [TIME ...]                     epoch seconds <-> RFC 3339
 jwt hmac --secret-file FILE [--github|--stripe|--slack] [--expect SIG] [FILE|-]
 jwt base64url [-d] [FILE|-]
@@ -61,10 +62,15 @@ and the token's `iss` must match the metadata's spelling),
 `--iss` pins it; non-public hosts refused unless `--allow-private-hosts`), `--ca FILE` with `--ca-name NAME` (the token's x5c
 chain). NATS JWTs need none, but then exit 8 unless
 `--issuer-nkey NKEY|FILE` or `--issuer-nkey-seed FILE` pins the issuer.
+A token with a `jwk` header (ACME new-account requests) needs none either,
+but then exits 8; `--key` pins the expected key for 0. For ACME requests
+add `--profile=acme` (RFC 8555 rules, nested EAB and key-change JWSs;
+`--eab-key FILE` verifies the EAB MAC).
 
 Expectations: `--aud`, `--iss`, `--sub`, `--jti`, `--typ`, `--require CLAIM`,
 `--leeway DUR` (for exp, nbf and an `iat` in the future). `--payload FILE`
-gives a detached payload (a token with an empty payload segment). `--at TIME` checks times as at another moment.
+gives a detached payload (a token with an empty payload segment, or JSON
+with no `payload` member). `--at TIME` checks times as at another moment.
 
 To find tokens in a log, HTTP capture or cookie jar, use `jwt extract` or
 `--extract`, rather than copying them out by hand: it never prints values

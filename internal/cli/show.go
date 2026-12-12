@@ -202,6 +202,7 @@ func payloadDoc(b []byte) ([]byte, string) {
 // show renders one parsed token.
 func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 	w := env.Stdout
+	noPayload := t.PayloadAbsent && !t.Detached
 	// The header's warnings are comments in it; with no header shown,
 	// they go with the status lines.
 	if d.noHeader || d.raw {
@@ -221,8 +222,11 @@ func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 		}
 		if !d.noHeader {
 			w.Write(raw(t.HeaderBytes))
+			if t.Unprotected != nil {
+				w.Write(raw(t.Unprotected))
+			}
 		}
-		if !t.JWE {
+		if !t.JWE && !noPayload {
 			w.Write(raw(t.PayloadBytes))
 		}
 		return nil
@@ -234,6 +238,7 @@ func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 	for _, p := range t.Problems {
 		leading = append(leading, "WARNING: "+p.String())
 	}
+	leading = append(leading, formNotes(t)...)
 	leading = append(leading, sizeNotes(t)...)
 	payloadTimes := append(describe.Patterns{}, describe.DefaultPayloadTimes...)
 	payloadTimes = append(payloadTimes, d.timeFields...)
@@ -276,13 +281,22 @@ func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 	claimsAnn := v.withExtra(baseClaims, "/payload")
 
 	headerDoc, headerNote := t.HeaderBytes, ""
-	if !validJSON(headerDoc) {
+	if t.IsJSON() && len(t.HeaderBytes) == 0 {
+		headerDoc = []byte("{}") // no "protected" member
+	} else if !validJSON(headerDoc) {
 		headerDoc, _ = json.Marshal(string(bytes.ToValidUTF8(t.HeaderBytes, []byte("�"))))
 		headerNote = "WARNING: header is not valid JSON; shown as a JSON string"
 	}
+	// A JSON serialization's unprotected header, which is not signed.
+	unprotDoc, unprotNote := []byte(t.Unprotected), ""
+	if t.Unprotected != nil && !validJSON(unprotDoc) {
+		unprotDoc, _ = json.Marshal(string(bytes.ToValidUTF8(t.Unprotected, []byte("�"))))
+		unprotNote = "WARNING: unprotected header is not valid JSON; shown as a JSON string"
+	}
+	const unprotLabel = "unprotected header: NOT SIGNED, so anyone could have changed it"
 	var pdoc []byte
 	var pnote string
-	if !t.JWE {
+	if !t.JWE && !noPayload {
 		pdoc, pnote = payloadDoc(t.PayloadBytes)
 	}
 
@@ -292,8 +306,15 @@ func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 		var members []string
 		if !d.noHeader {
 			members = append(members, `"header":`+string(headerDoc))
+			if t.Unprotected != nil {
+				members = append(members, `"unprotected":`+string(unprotDoc))
+				leading = append(leading, `"unprotected" is the `+unprotLabel)
+				if unprotNote != "" {
+					leading = append(leading, unprotNote)
+				}
+			}
 		}
-		if !t.JWE {
+		if !t.JWE && !noPayload {
 			members = append(members, `"payload":`+string(pdoc))
 		}
 		doc := []byte("{" + strings.Join(members, ",") + "}")
@@ -311,7 +332,7 @@ func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 				return nil
 			}
 			switch path[0] {
-			case "header":
+			case "header", "unprotected":
 				return headerAnn(path[1:], raw)
 			case "payload":
 				return claimsAnn(path[1:], raw)
@@ -328,6 +349,9 @@ func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 		docLeading := slices.Clip(leading)
 		if !d.noHeader {
 			hl := append(docLeading, "JOSE header")
+			if t.IsJSON() {
+				hl[len(hl)-1] = "JOSE protected header"
+			}
 			if headerNote != "" {
 				hl = append(hl, headerNote)
 			}
@@ -337,10 +361,25 @@ func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 			}
 			notes = append(notes, prefixNotes(p.Notes, "header")...)
 			docLeading = nil
+			if t.Unprotected != nil {
+				ul := []string{unprotLabel}
+				if unprotNote != "" {
+					ul = append(ul, unprotNote)
+				}
+				p := &jsonc.Printer{Comments: d.comments, Annotate: headerAnn}
+				if err := p.Print(&out, unprotDoc, ul...); err != nil {
+					return err
+				}
+				notes = append(notes, prefixNotes(p.Notes, "unprotected")...)
+			}
 		}
 		if t.JWE {
 			if d.comments {
 				out.WriteString("// encrypted (JWE); payload not shown\n")
+			}
+		} else if noPayload {
+			if d.comments {
+				out.WriteString("// payload detached and not given\n")
 			}
 		} else {
 			pl := append(docLeading, "payload")
@@ -371,6 +410,9 @@ func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 		if headerNote != "" {
 			lines = append(lines, headerNote)
 		}
+		if unprotNote != "" {
+			lines = append(lines, unprotNote)
+		}
 		if strings.HasPrefix(pnote, "WARNING") {
 			lines = append(lines, pnote)
 		}
@@ -382,6 +424,33 @@ func (d *displayOpts) show(env *Env, t *jws.Token, v *view) error {
 		v.warn(env, lines)
 	}
 	return nil
+}
+
+// formNotes describe a JSON serialization.
+func formNotes(t *jws.Token) []string {
+	if !t.IsJSON() {
+		return nil
+	}
+	what := "JWS"
+	if t.JWE {
+		what = "JWE"
+	}
+	n := what + " " + t.Form + " serialization"
+	if t.SigCount > 1 {
+		n += fmt.Sprintf(": signature %d of %d, each shown and verified on its own", t.SigIndex, t.SigCount)
+	}
+	out := []string{n}
+	if t.PayloadAbsent && !t.JWE {
+		if t.Detached {
+			out = append(out, "detached payload: given with --payload")
+		} else {
+			out = append(out, `no "payload" member: the payload is detached (RFC 7515 Appendix F)`)
+		}
+	}
+	for _, m := range t.Ignored {
+		out = append(out, fmt.Sprintf("member %q ignored: not part of a JWS (RFC 7515 §7.2.1)", m))
+	}
+	return out
 }
 
 // withSecretWarning adds a warning to any string that looks like private

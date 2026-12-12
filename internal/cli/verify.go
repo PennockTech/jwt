@@ -3,6 +3,8 @@ package cli
 import (
 	"bytes"
 	"crypto/x509"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"go.pennock.tech/jwt/keysrc"
@@ -15,6 +17,7 @@ import (
 
 	"go.pennock.tech/jwt/internal/b64"
 	"go.pennock.tech/jwt/internal/describe"
+	"go.pennock.tech/jwt/jose/acme"
 	"go.pennock.tech/jwt/jose/alg"
 	"go.pennock.tech/jwt/jose/claims"
 	"go.pennock.tech/jwt/jose/jwk"
@@ -139,6 +142,8 @@ func runVerify(env *Env, args []string) int {
 
 		payloadFile string
 		payload     []byte
+		profileName string
+		eabKeyFile  string
 
 		natsIssuerKeys, natsIssuerSeeds stringList
 		cas, caNames                    stringList
@@ -155,6 +160,10 @@ func runVerify(env *Env, args []string) int {
 	fs.Var(&caNames, "ca-name", "with --ca: the leaf certificate must be for `NAME`, a DNS name, IP address, URI (such as a SPIFFE ID) or email address (repeatable: any one)")
 	fs.StringVar(&payloadFile, "payload", "", "the detached payload (RFC 7515 Appendix F), exact bytes from `FILE`, for tokens whose payload segment is empty")
 	fs.complete("payload", "files")
+	fs.StringVar(&profileName, "profile", "", "apply the rules of `PROFILE`: acme (RFC 8555 requests: flattened JSON, protected header only, nonce, url, jwk or kid, no MAC; nested EAB and key-change JWSs)")
+	fs.choices("profile", "", []choice{{"acme", "RFC 8555 ACME requests"}})
+	fs.StringVar(&eabKeyFile, "eab-key", "", "with --profile=acme: the external account binding MAC key in `FILE`, a JWK (oct) or base64url as a CA gives it")
+	fs.complete("eab-key", "secret-files")
 	fs.BoolVar(&quiet, "quiet", false, "no token output; only the exit status and errors on stderr")
 	fs.alias('q', "quiet")
 	fs.complete("issuer-nkey-seed", "secret-files")
@@ -167,6 +176,8 @@ func runVerify(env *Env, args []string) int {
 	remote := ro.issuer != "" || ro.issuerFromToken || slices.ContainsFunc(ro.jwks, isURL)
 	err = firstErr(
 		co.check(),
+		checkProfile(profileName),
+		fs.needs("eab-key", "it verifies an ACME external account binding", "profile"),
 		in.check(fs, true, remote),
 		d.check(fs, true, quiet),
 		ko.check(fs),
@@ -234,6 +245,12 @@ func runVerify(env *Env, args []string) int {
 		co.iss = issuer
 	}
 
+	vr.acme = profileName == "acme"
+	if eabKeyFile != "" {
+		if vr.eabKeys, err = loadEABKey(env, eabKeyFile, ko.allowEmpty); err != nil {
+			return fs.failf(exitCode(err, ExitKey), "--eab-key %v", err)
+		}
+	}
 	if payloadFile != "" {
 		if payload, err = readNamed(env, payloadFile); err != nil {
 			return fs.failf(ExitUsage, "--payload %v", err)
@@ -290,6 +307,50 @@ type verifier struct {
 	roots      *x509.CertPool // --ca
 	caNames    []string       // --ca-name
 	unshown    []string       // key notes not yet shown (no --verbose)
+	acme       bool           // --profile=acme
+	eabKeys    []*jwk.Key     // --eab-key
+}
+
+// profiles are the --profile values.
+var profiles = []string{"acme"}
+
+func checkProfile(name string) error {
+	if name != "" && !slices.Contains(profiles, name) {
+		return fmt.Errorf("--profile: unknown profile %s (known: %s)", shown(name), strings.Join(profiles, " "))
+	}
+	return nil
+}
+
+// loadEABKey reads an ACME external account binding MAC key: a JWK or
+// JWK Set, or the base64url string that CAs hand out.
+func loadEABKey(env *Env, path string, allowEmpty bool) ([]*jwk.Key, error) {
+	raw, err := readNamed(env, path)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(raw)
+	var keys []*jwk.Key
+	if t := bytes.TrimSpace(raw); len(t) > 0 && t[0] == '{' {
+		if keys, _, err = jwk.ParseKeyData(raw, path); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+	} else {
+		s, err := decodeSecret(raw, "base64url")
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		keys = []*jwk.Key{{Key: alg.HMACKey(s), KTY: "oct", Source: path}}
+	}
+	for _, k := range keys {
+		hk, ok := k.Key.(alg.HMACKey)
+		if !ok {
+			return nil, fmt.Errorf("%s: %s is not a MAC key", path, k.Label())
+		}
+		if len(hk) == 0 && !allowEmpty {
+			return nil, fmt.Errorf("%s: the MAC key is empty (a failed lookup?); use --allow-empty-secret to test with it", path)
+		}
+	}
+	return keys, nil
 }
 
 // reportNotes writes the key ring's notes to stderr: always, or only with
@@ -318,6 +379,13 @@ func (vr *verifier) check(t *jws.Token, v *view) int {
 		kerr    error
 		extra   []claims.Failure
 	)
+	if vr.acme && !t.JWE && len(t.Problems) == 0 {
+		if err := acme.CheckRequest(t); err != nil {
+			kind := jws.KindOf(err)
+			v.status = append(v.status, fmt.Sprintf("signature FAILED (%s): %v", kind, err))
+			return exitFor(kind)
+		}
+	}
 	isNATS := !t.JWE && nats.Detect(t.PayloadBytes)
 	// natsPath: the key comes from the NATS issuer rules, not from --key or
 	// a key set.  Only then do NATS v1 signing rules apply.
@@ -334,9 +402,18 @@ func (vr *verifier) check(t *jws.Token, v *view) int {
 	}
 	// selfAnchored: the token chose its own verification key.
 	selfAnchored := (natsPath && len(vr.issuerKeys) == 0) || vr.fromToken
+	embedded := false
 	switch {
 	case natsPath:
 		keys, kstatus, kerr = nats.IssuerKeys(t, vr.issuerKeys)
+	case vr.noSources && t.Header.Has("jwk") && t.Header.Alg != "none":
+		// The key the token carries (as ACME new-account requests do):
+		// it shows only that its holder signed, so exit 8.
+		var k *jwk.Key
+		if k, kerr = headerJWK(t); kerr == nil {
+			keys, selfAnchored, embedded = []*jwk.Key{k}, true, true
+			kstatus = append(kstatus, "key: the token's own jwk header, as no key was given")
+		}
 	case vr.noSources && t.Header.Alg != "none":
 		kerr = errNoKeys
 	default:
@@ -355,8 +432,12 @@ func (vr *verifier) check(t *jws.Token, v *view) int {
 	v.status = append(v.status, kstatus...)
 	vr.reportNotes(false)
 	if kerr != nil {
-		v.status = append(v.status, fmt.Sprintf("signature FAILED (key): %v", kerr))
-		return exitCode(kerr, ExitKey)
+		kind, code := "key", exitCode(kerr, ExitKey)
+		if k := jws.KindOf(kerr); k != 0 {
+			kind, code = k.String(), exitFor(k)
+		}
+		v.status = append(v.status, fmt.Sprintf("signature FAILED (%s): %v", kind, kerr))
+		return code
 	}
 	mark := len(v.status)
 	rc = vr.verifyOne(t, keys, v, extra)
@@ -371,11 +452,42 @@ func (vr *verifier) check(t *jws.Token, v *view) int {
 			rc = vr.verifyOne(t, keys, v, extra)
 		}
 	}
-	if rc == ExitOK && selfAnchored && vr.co.iss == "" {
+	if rc == ExitOK && embedded {
+		rc = ExitUntrusted
+		v.status = append(v.status, "UNTRUSTED KEY: the token's jwk header chose its verification key, so this shows only that the holder of that key signed it (exit 8); give the expected key with --key for exit 0")
+	} else if rc == ExitOK && selfAnchored && vr.co.iss == "" {
 		rc = ExitUntrusted
 		v.status = append(v.status, "UNTRUSTED ISSUER: the token named its own verification key, so this shows only that its iss signed it (exit 8); pin the issuer with --iss, or for NATS with --issuer-nkey or --issuer-nkey-seed, for exit 0")
 	}
 	return rc
+}
+
+// headerJWK returns the key in t's jwk header.  A private key there is
+// refused: it is a leak, and no verifier needs it.
+func headerJWK(t *jws.Token) (*jwk.Key, error) {
+	parseErr := func(format string, args ...any) error {
+		return &jws.Error{Kind: jws.KindParse, Err: fmt.Errorf(format, args...)}
+	}
+	var members map[string]jsontext.Value
+	_ = json.Unmarshal(t.Header.JWK, &members, jsontext.AllowDuplicateNames(true))
+	var private []string
+	for _, m := range slices.Sorted(maps.Keys(members)) {
+		if privateMembers[m] {
+			private = append(private, m)
+		}
+	}
+	if len(private) > 0 {
+		return nil, parseErr("the jwk header holds private key material (%s): a leak of the key; a header jwk must be public", strings.Join(private, ", "))
+	}
+	k, err := jwk.Parse(t.Header.JWK)
+	if err != nil {
+		return nil, parseErr("the jwk header: %v", err)
+	}
+	k.Source = "the token's jwk header"
+	if !t.Header.Protected("jwk") {
+		k.Source += " (unprotected: not signed)"
+	}
+	return k, nil
 }
 
 // x5cKey verifies t's x5c chain against --ca and returns the leaf's key.
@@ -450,13 +562,31 @@ func (vr *verifier) verifyOne(t *jws.Token, keys []*jwk.Key, v *view, extra []cl
 	}
 	v.status = append(v.status, res.Warnings...)
 	v.headerStatus = res.HeaderWarnings
+	if vr.acme {
+		n, err := acme.CheckNested(t, res.Key, vr.eabKeys, vr.pol)
+		if err != nil {
+			kind := jws.KindOf(err)
+			v.status = append(v.status, fmt.Sprintf("signature FAILED (%s): %v", kind, err))
+			return exitFor(kind)
+		}
+		v.status = append(v.status, n.Notes...)
+		if len(vr.eabKeys) > 0 && !n.EAB {
+			v.status = append(v.status, "WARNING: --eab-key not used: the request has no external account binding")
+		}
+	}
 	if vr.verbose {
 		for _, r := range res.Rejected {
 			v.status = append(v.status, "not used: "+r)
 		}
 	}
 
-	fails := append(claims.Validate(t.Header.Typ, t.PayloadBytes, vr.co.expect(vr.now())), extra...)
+	typ := t.Header.Typ
+	if vr.co.typ != "" && t.Header.Has("typ") && !t.Header.Protected("typ") {
+		// Nothing signs an unprotected typ: anyone could have added it.
+		typ = ""
+		extra = append(extra, claims.Failure{Pointer: "/header/typ", Msg: "typ is in the unprotected header, which is not signed, so it cannot satisfy --typ"})
+	}
+	fails := append(claims.Validate(typ, t.PayloadBytes, vr.co.expect(vr.now())), extra...)
 	if len(fails) == 0 {
 		msg := "claims OK"
 		if !claims.IsClaimsSet(t.PayloadBytes) {

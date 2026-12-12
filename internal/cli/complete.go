@@ -80,6 +80,7 @@ var kinds = func() map[string]argKind {
 		{tag: "formats", what: "format", act: actChoices},
 		{tag: "hashes", what: "hash", act: actChoices},
 		{tag: "encodings", what: "encoding", act: actChoices},
+		{tag: "profiles", what: "profile", act: actChoices},
 		{tag: "roles", what: "nkey role", act: actChoices},
 		{tag: "bits", what: "RSA modulus size in bits", act: actChoices},
 		{tag: "shells", what: "shell", act: actChoices},
@@ -94,6 +95,7 @@ var kinds = func() map[string]argKind {
 		{tag: "issuers", what: "issuer (iss)", act: actText},
 		{tag: "subjects", what: "subject (sub)", act: actText},
 		{tag: "jwt-ids", what: "JWT ID (jti)", act: actText},
+		{tag: "acme-tokens", what: "ACME challenge token", act: actText},
 		{tag: "claims", what: "claim name", act: actText},
 		{tag: "names", what: "name: DNS name, IP address, URI or email address", act: actText},
 		{tag: "types", what: "typ value such as JWT or at+jwt", act: actText},
@@ -115,6 +117,7 @@ func sortedKinds() []string {
 // subSummaries are one-line summaries of the sub-commands, for completion
 // (each command's usage text has them in prose).
 var subSummaries = map[string]string{
+	"acme keyauth":   "key authorization and challenge values for a token",
 	"cert show":      "describe certificates: thumbprints, pins, the chain",
 	"jwk convert":    "convert keys between JWK and PEM",
 	"jwk public":     "strip private material from keys",
@@ -139,6 +142,7 @@ var placeholderKinds = map[string]string{
 	"FORMAT":    "formats",
 	"HASH":      "hashes",
 	"ENCODING":  "encodings",
+	"PROFILE":   "profiles",
 	"ROLE":      "roles",
 	"BITS":      "bits",
 	"TIME":      "times",
@@ -149,6 +153,7 @@ var placeholderKinds = map[string]string{
 	"ISS":       "issuers",
 	"SUB":       "subjects",
 	"JTI":       "jwt-ids",
+	"TOKEN":     "acme-tokens",
 	"CLAIM":     "claims",
 	"NAME":      "names",
 	"TYP":       "types",

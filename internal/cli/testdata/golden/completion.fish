@@ -21,6 +21,7 @@ function __jwt_commands
         'jwks' 'show a JWK Set (file, URL or issuer) with annotations' \
         'nkey' 'gen, public, inspect, export, import: work with NATS nkeys' \
         'hmac' 'compute or check an HMAC (webhooks: GitHub, Stripe, Slack)' \
+        'acme' 'keyauth: ACME key authorizations and challenge values' \
         'cert' 'show certificates (PEM, DER, x5c) with thumbprints and pins' \
         'time' 'convert times: epoch seconds, RFC 3339, durations from now' \
         'base64url' 'base64url (or base64/PEM) encode and decode' \
@@ -61,6 +62,8 @@ function __jwt_subs
             printf '%s\t%s\n' 'show' 'show a JWK Set with each key annotated'
         case 'nkey'
             printf '%s\t%s\n' 'export' 'write signing nkeys as JWK or PEM' 'gen' 'make an nkey pair' 'import' 'turn a JWK, PEM or DER key into an nkey' 'inspect' 'describe each key: kind, role, algorithm, ID' 'public' 'print the full public key of each nkey'
+        case 'acme'
+            printf '%s\t%s\n' 'keyauth' 'key authorization and challenge values for a token'
         case 'cert'
             printf '%s\t%s\n' 'show' 'describe certificates: thumbprints, pins, the chain'
         case '*'
@@ -108,6 +111,7 @@ function __jwt_spec
             __jwt_opt '' '--creds' '' 0 'arguments are NATS-style creds files'
             __jwt_opt '' '--dangerous-public-key-secret' '' 0 'allow an HMAC secret that is a public key or certificate'
             __jwt_opt '' '--diagnose' '' 0 'on failure, try likely mistakes and report what would have verified'
+            __jwt_opt '' '--eab-key' 'secret-files' 0 'with --profile=acme'
             __jwt_opt '' '--env' 'env-vars' 0 'read a token from the environment variable VAR'
             __jwt_opt '' '--envelope' '' 0 'one JSON object {"header":…,"payload":…} instead of two documents'
             __jwt_opt '-x' '--extract' '' 0 'find the tokens in any text, each labelled with where it was found'
@@ -133,10 +137,11 @@ function __jwt_spec
             __jwt_opt '-H' '--no-header' '' 0 'do not show the JOSE header'
             __jwt_opt '' '--payload' 'files' 0 'the detached payload, exact bytes from FILE, for tokens whose payload segment is empty'
             __jwt_opt '' '--payload-only' '' 0 'show only the payload'
+            __jwt_opt '' '--profile' 'profiles 2' 0 'apply the rules of PROFILE: acme'
             __jwt_opt '-q' '--quiet' '' 0 'no token output'
             __jwt_opt '' '--raw' '' 0 'print the decoded header and payload bytes exactly, unformatted'
             __jwt_opt '' '--require' 'claims' 1 'require CLAIM to be present'
-            __jwt_opt '' '--secret-encoding' 'encodings 2' 0 'how the HMAC secret is written'
+            __jwt_opt '' '--secret-encoding' 'encodings 3' 0 'how the HMAC secret is written'
             __jwt_opt '' '--secret-env' 'env-vars' 0 'HMAC secret from environment variable VAR'
             __jwt_opt '' '--secret-file' 'secret-files' 0 'HMAC secret from FILE'
             __jwt_opt '' '--sub' 'subjects' 0 'require sub to equal SUB'
@@ -165,7 +170,7 @@ function __jwt_spec
             __jwt_opt '-j' '--json' '' 0 'print a JSON array of {"label", "token", "notes", "also"} instead'
             set -g __jwt_op files -1 1 0
         case 'sign'
-            __jwt_opt '' '--alg' 'algorithms 3' 0 'signing ALG'
+            __jwt_opt '' '--alg' 'algorithms 4' 0 'signing ALG'
             __jwt_opt '' '--allow-empty-secret' '' 0 'allow an empty HMAC secret from --secret-file or a JWK'
             __jwt_opt '' '--allow-weak-crypto' '' 0 'sign with a key below the minimum strength'
             __jwt_opt '' '--any-payload' '' 0 'sign the input bytes exactly, even if not a JSON object'
@@ -181,27 +186,27 @@ function __jwt_spec
             __jwt_opt '' '--nbf' 'times' 0 'set nbf to TIME'
             __jwt_opt '' '--no-kid' '' 0 'omit kid'
             __jwt_opt '' '--no-typ' '' 0 'omit typ'
-            __jwt_opt '' '--secret-encoding' 'encodings 2' 0 'how the HMAC secret is written'
+            __jwt_opt '' '--secret-encoding' 'encodings 3' 0 'how the HMAC secret is written'
             __jwt_opt '' '--secret-env' 'env-vars' 0 'HMAC secret from environment variable VAR'
             __jwt_opt '' '--secret-file' 'secret-files' 0 'HMAC secret from FILE'
             __jwt_opt '' '--typ' 'types' 0 'header TYP'
             set -g __jwt_op json-files 1 1 0
         case 'keygen'
-            __jwt_opt '' '--alg' 'algorithms 4' 0 'the algorithm the key is for, eg ML-DSA-65, Ed25519, ES256, RS256, HS256'
+            __jwt_opt '' '--alg' 'algorithms 5' 0 'the algorithm the key is for, eg ML-DSA-65, Ed25519, ES256, RS256, HS256'
             __jwt_opt '' '--allow-weak-crypto' '' 0 'allow sizes below the minimum strength'
-            __jwt_opt '' '--bits' 'bits 5' 0 'RSA modulus size in BITS'
-            __jwt_opt '' '--format' 'formats 6' 0 'output FORMAT: jwk or pem'
+            __jwt_opt '' '--bits' 'bits 6' 0 'RSA modulus size in BITS'
+            __jwt_opt '' '--format' 'formats 7' 0 'output FORMAT: jwk or pem'
             __jwt_opt '' '--kid' 'kids' 0 'the KID for JWK output'
             __jwt_opt '' '--out' 'output-files' 0 'write the private key to FILE'
             __jwt_opt '' '--public-out' 'output-files' 0 'write the public key to FILE'
             set -g __jwt_op none 0 0 0
         case 'jwk convert'
-            __jwt_opt '' '--format' 'formats 6' 0 'output FORMAT: jwk or pem'
+            __jwt_opt '' '--format' 'formats 7' 0 'output FORMAT: jwk or pem'
             __jwt_opt '' '--out' 'output-files' 0 'write to FILE instead of stdout'
             __jwt_opt '' '--private' '' 0 'keep private key material'
             set -g __jwt_op key-files 1 1 0
         case 'jwk public'
-            __jwt_opt '' '--format' 'formats 6' 0 'output FORMAT: jwk or pem'
+            __jwt_opt '' '--format' 'formats 7' 0 'output FORMAT: jwk or pem'
             __jwt_opt '' '--out' 'output-files' 0 'write to FILE instead of stdout'
             set -g __jwt_op key-files 1 1 0
         case 'jwk thumbprint'
@@ -216,20 +221,20 @@ function __jwt_spec
             __jwt_opt '-v' '--verbose' '' 0 'report fetches on stderr'
             set -g __jwt_op jwks-sources 1 1 0
         case 'nkey export'
-            __jwt_opt '' '--format' 'formats 6' 0 'output FORMAT: jwk or pem'
+            __jwt_opt '' '--format' 'formats 7' 0 'output FORMAT: jwk or pem'
             __jwt_opt '' '--kid' 'kids' 0 'the KID for JWK output'
             __jwt_opt '' '--out' 'output-files' 0 'write to FILE instead of stdout'
             __jwt_opt '' '--private' '' 0 'write private keys for seeds'
             set -g __jwt_op nkey-files 1 1 0
         case 'nkey gen'
-            __jwt_opt '' '--alg' 'algorithms 7' 0 'the algorithm: Ed25519, ML-DSA-44, ML-DSA-65 or ML-DSA-87'
+            __jwt_opt '' '--alg' 'algorithms 8' 0 'the algorithm: Ed25519, ML-DSA-44, ML-DSA-65 or ML-DSA-87'
             __jwt_opt '' '--out' 'output-files' 0 'write the seed to FILE instead of stdout'
             __jwt_opt '' '--public-out' 'output-files' 0 'write the public key to FILE'
-            set -g __jwt_op roles 1 0 8
+            set -g __jwt_op roles 1 0 9
         case 'nkey import'
             __jwt_opt '' '--out' 'output-files' 0 'write to FILE instead of stdout'
             __jwt_opt '' '--private' '' 0 'write the seed of a private key'
-            __jwt_opt '' '--role' 'roles 9' 0 'nkey ROLE: operator, account, user, server or cluster'
+            __jwt_opt '' '--role' 'roles 10' 0 'nkey ROLE: operator, account, user, server or cluster'
             set -g __jwt_op key-files 1 1 0
         case 'nkey inspect'
             set -g __jwt_op nkeys 1 1 0
@@ -240,11 +245,11 @@ function __jwt_spec
             __jwt_opt '' '--allow-empty-secret' '' 0 'allow an empty secret from --secret-file'
             __jwt_opt '' '--diagnose' '' 0 'on a mismatch, try likely mistakes and report what would match'
             __jwt_opt '' '--expect' 'signatures' 0 'check against this SIGNATURE rather than print one'
-            __jwt_opt '' '--format' 'formats 10' 0 'output FORMAT: hex, base64 or base64url'
+            __jwt_opt '' '--format' 'formats 11' 0 'output FORMAT: hex, base64 or base64url'
             __jwt_opt '' '--github' '' 0 'GitHub webhooks: X-Hub-Signature-256'
-            __jwt_opt '' '--hash' 'hashes 11' 0 'the HASH: sha256, sha384, sha512, or sha1'
+            __jwt_opt '' '--hash' 'hashes 12' 0 'the HASH: sha256, sha384, sha512, or sha1'
             __jwt_opt '-q' '--quiet' '' 0 'with --expect: print nothing'
-            __jwt_opt '' '--secret-encoding' 'encodings 2' 0 'how the secret is written: raw, base64, base64url or hex'
+            __jwt_opt '' '--secret-encoding' 'encodings 3' 0 'how the secret is written: raw, base64, base64url or hex'
             __jwt_opt '' '--secret-env' 'env-vars' 0 'the secret, from environment variable VAR'
             __jwt_opt '' '--secret-file' 'secret-files' 0 'the secret, from FILE'
             __jwt_opt '' '--slack' '' 0 'Slack request signing: X-Slack-Signature'
@@ -252,6 +257,11 @@ function __jwt_spec
             __jwt_opt '' '--timestamp' 'timestamps' 0 'the signed TIMESTAMP, epoch seconds or now'
             __jwt_opt '' '--tolerance' 'durations' 0 'with a timestamp: how far from now it may be, a DURATION'
             set -g __jwt_op files 1 1 0
+        case 'acme keyauth'
+            __jwt_opt '' '--json' '' 0 'plain JSON output'
+            __jwt_opt '-c' '--jsonc' '' 0 'JSONC output with // comments'
+            __jwt_opt '' '--token' 'acme-tokens' 0 'the challenge TOKEN from the CA'
+            set -g __jwt_op key-files 1 1 0
         case 'cert show'
             __jwt_opt '' '--json' '' 0 'plain JSON output'
             __jwt_opt '-c' '--jsonc' '' 0 'JSONC output with // comments'
@@ -273,10 +283,10 @@ function __jwt_spec
             __jwt_opt '' '--wrap' 'numbers' 0 'encode: wrap lines at N characters'
             set -g __jwt_op files 1 1 0
         case 'completion'
-            set -g __jwt_op shells 1 0 12
+            set -g __jwt_op shells 1 0 13
         case 'version'
             __jwt_opt '-j' '--json' '' 0 'JSON for tools'
-            __jwt_opt '' '--sbom' 'formats 13' 0 'write an SBOM in FORMAT: cyclonedx or spdx'
+            __jwt_opt '' '--sbom' 'formats 14' 0 'write an SBOM in FORMAT: cyclonedx or spdx'
             set -g __jwt_op none 0 0 0
         case 'help'
             set -g __jwt_op help-topics 2 0 0
@@ -291,34 +301,42 @@ function __jwt_list
         case 1
             printf '%s\t%s\n' 'none' 'none' 'ES256' 'ECDSA P-256' 'ES384' 'ECDSA P-384' 'ES512' 'ECDSA P-521' 'ES256K' 'ECDSA secp256k1' 'Ed25519' 'EdDSA Ed25519' 'Ed448' 'EdDSA Ed448' 'EdDSA' 'EdDSA (deprecated)' 'ed25519-nkey' 'EdDSA Ed25519 (private use)' 'ed25519' 'EdDSA Ed25519 (private use)' 'HS256' 'HMAC SHA-256' 'HS384' 'HMAC SHA-384' 'HS512' 'HMAC SHA-512' 'ML-DSA-44' 'ML-DSA' 'ML-DSA-65' 'ML-DSA' 'ML-DSA-87' 'ML-DSA' 'RS256' 'RSASSA-PKCS1-v1_5 SHA-256' 'PS256' 'RSASSA-PSS SHA-256' 'RS384' 'RSASSA-PKCS1-v1_5 SHA-384' 'PS384' 'RSASSA-PSS SHA-384' 'RS512' 'RSASSA-PKCS1-v1_5 SHA-512' 'PS512' 'RSASSA-PSS SHA-512' 'SLH-DSA-SHA2-128s' 'SLH-DSA (draft)' 'SLH-DSA-SHAKE-128s' 'SLH-DSA (draft)'
         case 2
-            printf '%s\t%s\n' 'raw' '' 'base64' '' 'base64url' '' 'hex' ''
+            printf '%s\t%s\n' 'acme' 'RFC 8555 ACME requests'
         case 3
-            printf '%s\t%s\n' 'ES256' 'ECDSA P-256' 'ES384' 'ECDSA P-384' 'ES512' 'ECDSA P-521' 'ES256K' 'ECDSA secp256k1' 'Ed25519' 'EdDSA Ed25519' 'Ed448' 'EdDSA Ed448' 'EdDSA' 'EdDSA (deprecated)' 'ed25519-nkey' 'EdDSA Ed25519 (private use)' 'HS256' 'HMAC SHA-256' 'HS384' 'HMAC SHA-384' 'HS512' 'HMAC SHA-512' 'ML-DSA-44' 'ML-DSA' 'ML-DSA-65' 'ML-DSA' 'ML-DSA-87' 'ML-DSA' 'RS256' 'RSASSA-PKCS1-v1_5 SHA-256' 'PS256' 'RSASSA-PSS SHA-256' 'RS384' 'RSASSA-PKCS1-v1_5 SHA-384' 'PS384' 'RSASSA-PSS SHA-384' 'RS512' 'RSASSA-PKCS1-v1_5 SHA-512' 'PS512' 'RSASSA-PSS SHA-512' 'SLH-DSA-SHA2-128s' 'SLH-DSA (draft)' 'SLH-DSA-SHAKE-128s' 'SLH-DSA (draft)'
+            printf '%s\t%s\n' 'raw' '' 'base64' '' 'base64url' '' 'hex' ''
         case 4
-            printf '%s\t%s\n' 'ES256' 'ECDSA P-256' 'ES384' 'ECDSA P-384' 'ES512' 'ECDSA P-521' 'ES256K' 'ECDSA secp256k1' 'Ed25519' 'EdDSA Ed25519' 'Ed448' 'EdDSA Ed448' 'HS256' 'HMAC SHA-256' 'HS384' 'HMAC SHA-384' 'HS512' 'HMAC SHA-512' 'ML-DSA-44' 'ML-DSA' 'ML-DSA-65' 'ML-DSA' 'ML-DSA-87' 'ML-DSA' 'RS256' 'RSASSA-PKCS1-v1_5 SHA-256' 'PS256' 'RSASSA-PSS SHA-256' 'RS384' 'RSASSA-PKCS1-v1_5 SHA-384' 'PS384' 'RSASSA-PSS SHA-384' 'RS512' 'RSASSA-PKCS1-v1_5 SHA-512' 'PS512' 'RSASSA-PSS SHA-512' 'SLH-DSA-SHA2-128s' 'SLH-DSA (draft)' 'SLH-DSA-SHAKE-128s' 'SLH-DSA (draft)'
+            printf '%s\t%s\n' 'ES256' 'ECDSA P-256' 'ES384' 'ECDSA P-384' 'ES512' 'ECDSA P-521' 'ES256K' 'ECDSA secp256k1' 'Ed25519' 'EdDSA Ed25519' 'Ed448' 'EdDSA Ed448' 'EdDSA' 'EdDSA (deprecated)' 'ed25519-nkey' 'EdDSA Ed25519 (private use)' 'HS256' 'HMAC SHA-256' 'HS384' 'HMAC SHA-384' 'HS512' 'HMAC SHA-512' 'ML-DSA-44' 'ML-DSA' 'ML-DSA-65' 'ML-DSA' 'ML-DSA-87' 'ML-DSA' 'RS256' 'RSASSA-PKCS1-v1_5 SHA-256' 'PS256' 'RSASSA-PSS SHA-256' 'RS384' 'RSASSA-PKCS1-v1_5 SHA-384' 'PS384' 'RSASSA-PSS SHA-384' 'RS512' 'RSASSA-PKCS1-v1_5 SHA-512' 'PS512' 'RSASSA-PSS SHA-512' 'SLH-DSA-SHA2-128s' 'SLH-DSA (draft)' 'SLH-DSA-SHAKE-128s' 'SLH-DSA (draft)'
         case 5
-            printf '%s\t%s\n' '2048' '' '3072' '' '4096' ''
+            printf '%s\t%s\n' 'ES256' 'ECDSA P-256' 'ES384' 'ECDSA P-384' 'ES512' 'ECDSA P-521' 'ES256K' 'ECDSA secp256k1' 'Ed25519' 'EdDSA Ed25519' 'Ed448' 'EdDSA Ed448' 'HS256' 'HMAC SHA-256' 'HS384' 'HMAC SHA-384' 'HS512' 'HMAC SHA-512' 'ML-DSA-44' 'ML-DSA' 'ML-DSA-65' 'ML-DSA' 'ML-DSA-87' 'ML-DSA' 'RS256' 'RSASSA-PKCS1-v1_5 SHA-256' 'PS256' 'RSASSA-PSS SHA-256' 'RS384' 'RSASSA-PKCS1-v1_5 SHA-384' 'PS384' 'RSASSA-PSS SHA-384' 'RS512' 'RSASSA-PKCS1-v1_5 SHA-512' 'PS512' 'RSASSA-PSS SHA-512' 'SLH-DSA-SHA2-128s' 'SLH-DSA (draft)' 'SLH-DSA-SHAKE-128s' 'SLH-DSA (draft)'
         case 6
-            printf '%s\t%s\n' 'jwk' 'JSON Web Key' 'pem' 'PEM: PKCS #8 or SPKI'
+            printf '%s\t%s\n' '2048' '' '3072' '' '4096' ''
         case 7
-            printf '%s\t%s\n' 'Ed25519' 'ed25519' 'ML-DSA-44' 'ml-dsa-44' 'ML-DSA-65' 'ml-dsa-65' 'ML-DSA-87' 'ml-dsa-87' 'X25519' 'x25519' 'X-Wing+ML-DSA-44' 'xwing-ml-dsa-44'
+            printf '%s\t%s\n' 'jwk' 'JSON Web Key' 'pem' 'PEM: PKCS #8 or SPKI'
         case 8
-            printf '%s\t%s\n' 'account' 'account key' 'cluster' 'cluster key' 'curve' 'curve (encryption) key' 'operator' 'operator key' 'server' 'server key' 'user' 'user key'
+            printf '%s\t%s\n' 'Ed25519' 'ed25519' 'ML-DSA-44' 'ml-dsa-44' 'ML-DSA-65' 'ml-dsa-65' 'ML-DSA-87' 'ml-dsa-87' 'X25519' 'x25519' 'X-Wing+ML-DSA-44' 'xwing-ml-dsa-44'
         case 9
-            printf '%s\t%s\n' 'account' 'account key' 'cluster' 'cluster key' 'operator' 'operator key' 'server' 'server key' 'user' 'user key'
+            printf '%s\t%s\n' 'account' 'account key' 'cluster' 'cluster key' 'curve' 'curve (encryption) key' 'operator' 'operator key' 'server' 'server key' 'user' 'user key'
         case 10
-            printf '%s\t%s\n' 'hex' '' 'base64' '' 'base64url' ''
+            printf '%s\t%s\n' 'account' 'account key' 'cluster' 'cluster key' 'operator' 'operator key' 'server' 'server key' 'user' 'user key'
         case 11
-            printf '%s\t%s\n' 'sha256' 'SHA-256' 'sha384' 'SHA-384' 'sha512' 'SHA-512' 'sha1' 'SHA-1: weak, for legacy webhooks'
+            printf '%s\t%s\n' 'hex' '' 'base64' '' 'base64url' ''
         case 12
-            printf '%s\t%s\n' 'zsh' 'native zsh completion (_arguments)' 'bash' 'bash 4.2 or later' 'fish' 'fish 3 or later'
+            printf '%s\t%s\n' 'sha256' 'SHA-256' 'sha384' 'SHA-384' 'sha512' 'SHA-512' 'sha1' 'SHA-1: weak, for legacy webhooks'
         case 13
+            printf '%s\t%s\n' 'zsh' 'native zsh completion (_arguments)' 'bash' 'bash 4.2 or later' 'fish' 'fish 3 or later'
+        case 14
             printf '%s\t%s\n' 'cyclonedx' 'CycloneDX 1.6 JSON' 'spdx' 'SPDX 2.3 JSON'
     end
 end
 
 # The kinds of value.  Each __jwt_type_TAG prints the words that
 # complete WORD (its first argument), each after PREFIX (its second).
+functions -q __jwt_type_acme_tokens
+or function __jwt_type_acme_tokens
+    # ACME challenge token: nothing to offer.
+    return 0
+end
+
 functions -q __jwt_type_algorithms
 or function __jwt_type_algorithms
     __jwt_choose $argv
@@ -471,6 +489,11 @@ functions -q __jwt_type_pointers
 or function __jwt_type_pointers
     # JSON Pointer such as /nats/expires ('*' matches any member): nothing to offer.
     return 0
+end
+
+functions -q __jwt_type_profiles
+or function __jwt_type_profiles
+    __jwt_choose $argv
 end
 
 functions -q __jwt_type_roles

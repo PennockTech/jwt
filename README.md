@@ -194,6 +194,7 @@ private keys, seeds) are never accepted there at all. See
 | `jwk thumbprint\|public\|convert` | RFC 7638 thumbprints; strip private material; convert between PEM and JWK. |
 | `jwks show` | Show a JWK Set from a file, a URL or an issuer, with each key annotated. |
 | `nkey gen\|public\|inspect\|export\|import` | NATS nkeys: generate, derive public keys and IDs, describe, and convert to and from JWK or PEM. |
+| `acme keyauth` | ACME (RFC 8555): a challenge token's key authorization, and its http-01, dns-01 and tls-alpn-01 values. Requests are checked by `verify --profile=acme`. |
 | `cert show` | Show certificates (PEM, DER, or the x5c of a JWK, JWK Set or token) with their JOSE thumbprints and pins. |
 | `time` | Convert times: epoch seconds, RFC 3339, durations from now. |
 | `hmac` | Compute or check an HMAC, as webhooks use; presets for GitHub, Stripe and Slack. |
@@ -262,13 +263,38 @@ The rules:
   (such as the RFC 9964 examples) is a JWS but not a JWT: it verifies with a
   `NO CLAIMS CHECKED` warning, unless claims were expected.
 - **`jku` and `x5u` are never followed**, and `x5c` is trusted only with
-  `--ca`.
+  `--ca`. A `jwk` header (as in ACME new-account requests) is used only
+  when no key is given, and then a good signature exits 8: it shows only
+  that the holder of that key signed. A given key pins the signer; a
+  `jwk` with private members is refused.
+- **JSON serializations** (RFC 7515 §7.2) are read as well as the compact
+  form: flattened, and general, whose signatures are each verified and
+  reported (any that fails sets the exit status). The unprotected
+  `header` is shown apart from the protected one, since nothing signs it,
+  and a member in both is refused. A file may hold one over several
+  lines, or one per line.
 - **Detached payloads** (RFC 7515 Appendix F): `--payload FILE` gives the
-  exact bytes of the payload of a token whose payload segment is empty.
+  exact bytes of the payload of a token whose payload segment is empty,
+  or of a JSON serialization with no `payload` member.
   A token with its own payload is refused (exit 64) rather than either
   payload being used silently; without `--payload`, an empty segment is
   an empty payload. `--diagnose` notices a trailing newline or a payload
   given base64url-encoded.
+- **ACME requests** (RFC 8555): `--profile=acme` applies the request rules
+  of §6.2: the flattened JSON serialization only, a protected header only,
+  with `nonce`, `url`, and exactly one of `jwk` and `kid`; no MAC, no
+  `none`. It also checks the nested JWS of an external account binding
+  (§7.3.4: a MAC over the account key, with the request's `url`; give the
+  MAC key with `--eab-key FILE`, a JWK or the base64url string a CA hands
+  out) and of a key rollover (§7.3.5: signed by the new key in its `jwk`,
+  with the request's `url`, over the account URL and the old key that
+  signed the request). A nested JWS that verifies but does not bind the
+  request is a signature failure (exit 3). Without `--key`, a
+  `jwk`-signed request verifies with exit 8, as above. `jwt acme keyauth`
+  gives a challenge's key authorization and the values derived from it,
+  and `jwt cert show` recognises a tls-alpn-01 certificate's
+  `acmeIdentifier` (printed like the dns-01 TXT value, so the two
+  compare).
 - **A key's own `x5c` must agree with it.** In a key file or key set, the
   first certificate of a JWK's `x5c` must hold the JWK's key, and `x5t` and
   `x5t#S256` must be its thumbprints; a key that contradicts itself is

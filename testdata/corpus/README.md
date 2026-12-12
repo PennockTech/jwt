@@ -75,9 +75,10 @@ the point).  RS256 and HS256 only, with fixed certificate templates, so
 
 * `input`: `token`, and `key`, `payload` (a detached payload), `leeway`,
   `ignore_exp`, `jti` (an expected jti), `eab_key`, `acme`;
-* `expect`: the `outcome` once the feature exists (a jwt exit status name,
-  or `binding` for an ACME inner JWS that does not bind the outer one) and
-  a `reason` for the message;
+* `expect`: the `outcome` once the feature exists (a jwt exit status name)
+  and a `reason` for the message;
+* `binding`: true for an ACME inner JWS that does not bind the outer one,
+  which is a signature failure (exit 3) although every signature verifies;
 * `today`: the outcome now, while the feature is missing.  A case that
   expects a failure but is `ok` today is accepted silently now;
 * `decision`: where the expectation is a proposal still to be settled.

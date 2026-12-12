@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"net/url"
@@ -44,30 +45,43 @@ func (o *inputOpts) register(fs *optSet) {
 // result combines their exit codes with firstFailure.
 func eachToken(fs *optSet, env *Env, in *inputOpts, pos []string, do func(t *jws.Token, label string, notes []string, sep bool) (int, bool)) int {
 	sources := in.gather(env, pos)
-	code, shown, failed := ExitOK, 0, 0
-	for _, src := range sources {
-		rc, ok := ExitParse, false
-		if src.err != nil {
-			fs.warnf("%s: %v", src.label, src.err)
-		} else if t, err := jws.Parse(src.token); err != nil {
-			fs.warnf("%s: %v", src.label, err)
-		} else {
-			label := ""
-			if len(sources) > 1 || in.extract {
-				label = src.label
-			}
-			rc, ok = do(t, label, src.notes, shown > 0)
-		}
-		if ok {
-			shown++
-		}
+	code, shown, failed, total := ExitOK, 0, 0, 0
+	result := func(rc int) {
+		total++
 		if rc != ExitOK {
 			failed++
 		}
 		code = firstFailure(code, rc)
 	}
-	if len(sources) > 1 && failed > 0 {
-		fs.warnf("of %d tokens, %d failed", len(sources), failed)
+	for _, src := range sources {
+		if src.err != nil {
+			fs.warnf("%s: %v", src.label, src.err)
+			result(ExitParse)
+			continue
+		}
+		ts, err := jws.ParseAll(src.token)
+		if err != nil {
+			fs.warnf("%s: %v", src.label, err)
+			result(ExitParse)
+			continue
+		}
+		for _, t := range ts {
+			label := ""
+			if len(sources) > 1 || in.extract {
+				label = src.label
+			}
+			if t.SigCount > 1 {
+				label = strings.TrimPrefix(fmt.Sprintf("%s signature %d of %d", label, t.SigIndex, t.SigCount), " ")
+			}
+			rc, ok := do(t, label, src.notes, shown > 0)
+			if ok {
+				shown++
+			}
+			result(rc)
+		}
+	}
+	if total > 1 && failed > 0 {
+		fs.warnf("of %d tokens, %d failed", total, failed)
 	}
 	return code
 }
@@ -174,7 +188,8 @@ func extractNotes(it extract.Item) []string {
 var credsJWT = regexp.MustCompile(`(?m)^-----BEGIN[^-\n]*\bJWT\b[^-\n]*-----\r?\n\s*([A-Za-z0-9_.=-]+)\s*\r?\n-+END[^-\n]*\bJWT\b[^-\n]*-+\r?$`)
 
 // splitContent extracts tokens from file/stdin content: JWT blocks of a
-// creds file if present, else one token per non-empty line.
+// creds file if present, else the whole of a JSON serialization, else one
+// token per non-empty line.
 func splitContent(label string, b []byte, credsOnly bool) []tokenSource {
 	if m := credsJWT.FindAllSubmatch(b, -1); len(m) > 0 {
 		var out []tokenSource
@@ -189,6 +204,14 @@ func splitContent(label string, b []byte, credsOnly bool) []tokenSource {
 	}
 	if credsOnly {
 		return []tokenSource{{label: label, err: errors.New("no JWT block found in creds file")}}
+	}
+	if jws.IsJSON(string(b)) {
+		// A JSON serialization (RFC 7515 §7.2) may span lines, or there
+		// may be one on each line.
+		if out := jsonLines(label, b); out != nil {
+			return out
+		}
+		return []tokenSource{{label: label, token: strings.TrimSpace(string(b))}}
 	}
 	var out []tokenSource
 	lines := bytes.Split(b, []byte("\n"))
@@ -207,6 +230,29 @@ func splitContent(label string, b []byte, credsOnly bool) []tokenSource {
 	}
 	if len(out) == 0 {
 		out = append(out, tokenSource{label: label, err: errors.New("no token found (empty input)")})
+	}
+	return out
+}
+
+// jsonLines splits content that is not one JSON value into lines, if each
+// non-empty line is one, else returns nil.
+func jsonLines(label string, b []byte) []tokenSource {
+	if jsontext.Value(bytes.TrimSpace(b)).IsValid(jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true)) {
+		return nil
+	}
+	var out []tokenSource
+	for i, l := range bytes.Split(b, []byte("\n")) {
+		l = bytes.TrimSpace(l)
+		if len(l) == 0 {
+			continue
+		}
+		if !jsontext.Value(l).IsValid(jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true)) {
+			return nil
+		}
+		out = append(out, tokenSource{label: fmt.Sprintf("%s line %d", label, i+1), token: string(l)})
+	}
+	if len(out) < 2 {
+		return nil
 	}
 	return out
 }
