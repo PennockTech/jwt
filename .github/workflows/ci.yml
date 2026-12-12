@@ -121,6 +121,11 @@ jobs:
         run: python3 -m pip install 'cryptography>=48'
       - name: Verify corpus vectors with an independent implementation
         run: python3 -I testdata/corpus/gen/verify_python.py testdata/corpus
+      - name: The planned-feature cases are what gen/cases writes
+        run: |
+          (cd testdata/corpus/gen/cases && go run . ../..)
+          git diff --exit-code -- testdata/corpus/cases
+          test -z "$(git status --porcelain -- testdata/corpus/cases)"
       - name: Verify tokens made by jwt sign with an independent implementation
         run: |
           go build -o "$RUNNER_TEMP/jwt" ./cmd/jwt
